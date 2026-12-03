@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { useAuth } from "./auth/AuthProvider";
-import type { Experience } from "./auth/roles";
+import { accessFor } from "./auth/roles";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ArtistsPage } from "./pages/ArtistsPage";
 import { VoiceLibraryPage } from "./pages/VoiceLibraryPage";
@@ -19,9 +19,18 @@ import { ArtistEnrollmentPage } from "./pages/ArtistEnrollmentPage";
 import { AuthorizationPage } from "./pages/AuthorizationPage";
 import { SecureUploadPage } from "./pages/SecureUploadPage";
 
-function ExperienceRoute({ allowed, children }: { allowed: Experience[]; children: ReactNode }) {
-  const { experience } = useAuth();
-  return allowed.includes(experience) ? <>{children}</> : <Navigate to="/" replace />;
+function GuardedPage({ path, children }: { path: string; children: ReactNode }) {
+  const { roles, aal } = useAuth();
+  const decision = accessFor(path, roles, aal);
+  if (decision === "needs_mfa") return <Navigate to="/security-setup" replace state={{ reason: "mfa" }} />;
+  if (decision === "needs_role") {
+    return <div className="panel"><h3>Access restricted</h3><p className="muted">Your account has no role that permits this page. Access is granted by invitation from an organization owner.</p></div>;
+  }
+  return <>{children}</>;
+}
+
+function guarded(path: string, page: ReactNode) {
+  return <Route path={path} element={<GuardedPage path={path}>{page}</GuardedPage>} />;
 }
 
 function SecureApp() {
@@ -29,26 +38,25 @@ function SecureApp() {
     <ProtectedRoute>
       <AppShell>
         <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/organizations" element={<ExperienceRoute allowed={["platform_admin"]}><OrganizationSetupPage /></ExperienceRoute>} />
-          <Route path="/artists" element={<ExperienceRoute allowed={["platform_admin","artist_manager","engineer"]}><ArtistsPage /></ExperienceRoute>} />
-          <Route path="/artist-enrollment" element={<ExperienceRoute allowed={["platform_admin"]}><ArtistEnrollmentPage /></ExperienceRoute>} />
-          <Route path="/authorizations" element={<ExperienceRoute allowed={["platform_admin","artist_manager","artist"]}><AuthorizationPage /></ExperienceRoute>} />
-          <Route path="/secure-upload" element={<SecureUploadPage />} />
-          <Route path="/voice-library" element={<VoiceLibraryPage />} />
-          <Route path="/voice-profiles" element={<ArtistVoiceProfilePage />} />
-          <Route path="/restoration-experiments" element={<RestorationExperimentPage />} />
-          <Route path="/restoration-studio" element={<RestorationStudioPage />} />
-          <Route path="/live-performance" element={<LivePerformancePage />} />
-          <Route path="/security-setup" element={<SecuritySetupPage />} />
-          <Route path="/security-audit" element={<SecurityAuditPage />} />
+          {guarded("/", <DashboardPage />)}
+          {guarded("/organizations", <OrganizationSetupPage />)}
+          {guarded("/artists", <ArtistsPage />)}
+          {guarded("/artist-enrollment", <ArtistEnrollmentPage />)}
+          {guarded("/authorizations", <AuthorizationPage />)}
+          {guarded("/secure-upload", <SecureUploadPage />)}
+          {guarded("/voice-library", <VoiceLibraryPage />)}
+          {guarded("/voice-profiles", <ArtistVoiceProfilePage />)}
+          {guarded("/restoration-experiments", <RestorationExperimentPage />)}
+          {guarded("/restoration-studio", <RestorationStudioPage />)}
+          {guarded("/live-performance", <LivePerformancePage />)}
+          {guarded("/security-setup", <SecuritySetupPage />)}
+          {guarded("/security-audit", <SecurityAuditPage />)}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AppShell>
     </ProtectedRoute>
   );
 }
-
 export default function App() {
   return <Routes>
     <Route path="/login" element={<LoginPage />} />

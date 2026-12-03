@@ -1,4 +1,4 @@
-import { CircleStop, Mic2, Radio, ShieldAlert } from "lucide-react";
+import { ArrowRight, CircleStop, Mic2, Radio, ShieldAlert } from "lucide-react";
 
 export function LivePerformancePage() {
   return (
@@ -12,9 +12,9 @@ export function LivePerformancePage() {
       </div>
       <div className="live-console">
         <div className="signal-card"><Mic2 size={24} /><span>Input</span><strong>Not connected</strong></div>
-        <div className="signal-arrow">→</div>
+        <div className="signal-arrow"><ArrowRight size={20} aria-hidden="true" /></div>
         <div className="signal-card"><Radio size={24} /><span>Secure AI Engine</span><strong>Offline</strong></div>
-        <div className="signal-arrow">→</div>
+        <div className="signal-arrow"><ArrowRight size={20} aria-hidden="true" /></div>
         <div className="signal-card"><CircleStop size={24} /><span>Output</span><strong>Not connected</strong></div>
       </div>
       <div className="emergency-card">

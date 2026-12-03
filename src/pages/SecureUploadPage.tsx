@@ -4,6 +4,12 @@ import { supabase } from "../lib/supabase";
 
 type Artist={id:string;stage_name:string};
 
+async function looksLikeAudio(file:File){
+  const h=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  const s=(a:number,b:number)=>String.fromCharCode(...h.slice(a,b));
+  return (s(0,4)==="RIFF"&&s(8,12)==="WAVE")||s(0,4)==="fLaC"||s(0,4)==="OggS"||s(4,8)==="ftyp"||s(0,3)==="ID3"||(h[0]===0xff&&(h[1]&0xe0)===0xe0);
+}
+
 function safeName(name:string){return name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120);}
 
 export function SecureUploadPage(){
@@ -24,6 +30,7 @@ export function SecureUploadPage(){
     e.preventDefault();setMessage("");
     if(!supabase||!file||!artistId)return;
     if(!file.type.startsWith("audio/"))return setMessage("Only supported audio files may be uploaded.");
+    if(!(await looksLikeAudio(file)))return setMessage("File content does not look like a supported audio format.");
     setBusy(true);
     const assetId=crypto.randomUUID();
     const path=`${artistId}/${assetId}/${safeName(file.name)}`;

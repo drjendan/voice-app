@@ -48,3 +48,10 @@ Milestone 1 code is complete only after a target environment passes these verifi
 
 ## Production-data gate
 Do not load real artist recordings or train a real voice model until every applicable item above is verified and documented.
+
+## Milestone 3.1 additions
+- [ ] Migration 0006 reviewed, applied to staging, and supabase/tests/rls_hardening_tests.sql passes in a disposable project.
+- [ ] Public sign-ups disabled in Supabase Auth; first platform_admins row inserted.
+- [ ] Render: APP_ENV set, ENABLE_POC_TEST_MODE false (or true only with POC_TEST_USER_IDS), autoDeploy false.
+- [ ] Unauthenticated POST to /v1/poc/restore returns 401; /docs and /openapi.json return 404.
+- [ ] Netlify security headers present and branch deploys reviewed.

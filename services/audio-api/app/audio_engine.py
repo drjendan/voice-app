@@ -29,7 +29,7 @@ def decode_pcm_wav(data: bytes) -> WavAudio:
             frames = wav.getnframes()
             comptype = wav.getcomptype()
             raw = wav.readframes(frames)
-    except wave.Error as exc:
+    except (wave.Error, EOFError) as exc:
         raise AudioValidationError("File must be a valid PCM WAV.") from exc
 
     if comptype != "NONE":

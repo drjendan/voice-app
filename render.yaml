@@ -4,19 +4,29 @@ services:
     runtime: python
     rootDir: services/audio-api
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health
-    autoDeploy: true
+    # Deployments are manual until the hardened API has been reviewed and approved.
+    autoDeploy: false
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
       - key: APP_ENV
         value: staging
+      # Test processing is off by default. Enable only with an explicit allow-list.
       - key: ENABLE_POC_TEST_MODE
-        value: "true"
+        value: "false"
+      - key: POC_TEST_USER_IDS
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://sage-zabaione-c58f51.netlify.app
+      - key: MAX_UPLOAD_MB
+        value: "50"
+      - key: RATE_LIMIT_USER_PER_MINUTE
+        value: "20"
+      - key: RATE_LIMIT_IP_PER_MINUTE
+        value: "120"

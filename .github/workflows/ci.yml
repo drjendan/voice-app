@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, milestone-1-secure-platform-foundation, milestone-2-voice-restoration-poc]
+    branches: [main, milestone-1-secure-platform-foundation, milestone-2-voice-restoration-poc, milestone-3-1-security-hardening]
   pull_request:
 
 permissions:
@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: "20"
       - run: npm install
+      - run: npm run typecheck
+      - run: npm test
       - run: npm run build
 
   audio-api:
@@ -30,6 +32,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
       - run: python -m compileall app
-      - run: PYTHONPATH=. pytest -q
+      - run: pytest -q

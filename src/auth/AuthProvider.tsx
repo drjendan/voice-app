@@ -38,6 +38,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshRoles = async () => {
     if (!supabase) return setRoles([]);
+    // Claims pending invitations for the confirmed email; absent before migration 0006.
+    await supabase.rpc("accept_invitations").then(() => undefined, () => undefined);
     const [{ data: orgRoles }, { data: artistRoles }] = await Promise.all([
       supabase.from("organization_memberships").select("role"),
       supabase.from("artist_memberships").select("role"),

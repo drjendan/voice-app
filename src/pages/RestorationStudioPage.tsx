@@ -1,4 +1,5 @@
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { audioApiFetch, API_URL } from "../lib/audioApi";
 import { AudioLines, Download, FlaskConical, History, RotateCcw, WandSparkles } from "lucide-react";
 
 type Analysis = {
@@ -16,7 +17,7 @@ type Analysis = {
   training_readiness: boolean;
 };
 
-const API_URL = (import.meta.env.VITE_AUDIO_API_URL || "https://evolve-ai-vocal-audio-api.onrender.com").replace(/\/$/, "");
+
 
 export function RestorationStudioPage() {
   const [file, setFile] = useState<File | null>(null);
@@ -26,7 +27,7 @@ export function RestorationStudioPage() {
   const [strength, setStrength] = useState(55);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [busy, setBusy] = useState<"analyze"|"restore"|null>(null);
-  const [message, setMessage] = useState("Use dummy/test WAV audio until Supabase security verification is fully complete.");
+  const [message, setMessage] = useState("Test processing requires an MFA session and an authorized test account. Use dummy/test WAV audio only.");
   const [referenceProfile, setReferenceProfile] = useState<Record<string, number> | null>(null);
 
   useEffect(() => {
@@ -82,9 +83,8 @@ export function RestorationStudioPage() {
     try {
       const form = new FormData();
       form.append("reference", referenceFile);
-      const response = await fetch(API_URL + "/v1/poc/reference-profile", { method: "POST", body: form });
+      const response = await audioApiFetch("/v1/poc/reference-profile", { method: "POST", body: form });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || "Reference analysis failed");
       setReferenceProfile(payload.profile);
       setMessage("Historical reference profile ready. Process Vocal will now use reference-conditioned DSP.");
     } catch (error) {
@@ -101,9 +101,8 @@ export function RestorationStudioPage() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const response = await fetch(API_URL + "/v1/poc/analyze", { method: "POST", body: form });
+      const response = await audioApiFetch("/v1/poc/analyze", { method: "POST", body: form });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || "Analysis failed");
       setAnalysis(payload);
       setMessage("Analysis complete.");
     } catch (error) {
@@ -119,19 +118,15 @@ export function RestorationStudioPage() {
     setMessage("Processing restoration POC…");
     try {
       const form = new FormData();
-      let endpoint = API_URL + "/v1/poc/restore?strength=" + (strength / 100).toFixed(2);
+      let endpoint = "/v1/poc/restore?strength=" + (strength / 100).toFixed(2);
       if (referenceFile) {
         form.append("current", file);
         form.append("reference", referenceFile);
-        endpoint = API_URL + "/v1/poc/restore-reference?strength=" + (strength / 100).toFixed(2);
+        endpoint = "/v1/poc/restore-reference?strength=" + (strength / 100).toFixed(2);
       } else {
         form.append("file", file);
       }
-      const response = await fetch(endpoint, { method: "POST", body: form });
-      if (!response.ok) {
-        const payload = await response.json();
-        throw new Error(payload.detail || "Restoration failed");
-      }
+      const response = await audioApiFetch(endpoint, { method: "POST", body: form });
       const blob = await response.blob();
       if (restoredUrl) URL.revokeObjectURL(restoredUrl);
       setRestoredUrl(URL.createObjectURL(blob));

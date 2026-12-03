@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 import io
-import os
-from functools import lru_cache
+import logging
+import time
+import uuid
 from typing import Annotated
 
-import httpx
-import jwt
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-from jwt import PyJWKClient
-from pydantic import BaseModel, UUID4
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .audio_engine import (
     AudioValidationError,
@@ -19,128 +16,142 @@ from .audio_engine import (
     decode_pcm_wav,
     encode_pcm16_wav,
     generate_test_wav,
-    restore,
     reference_profile,
+    restore,
     restore_to_reference,
 )
+from .authz import RestorationRequest, authorize_processing
+from .file_validation import sniff_audio_format
+from .security import AuthenticatedUser, current_user, get_bearer_token, limiter, poc_user
+from .settings import get_settings
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
-APP_ENV = os.getenv("APP_ENV", "development").lower()
-ENABLE_POC_TEST_MODE = os.getenv("ENABLE_POC_TEST_MODE", "false").lower() == "true"
-ALLOWED_ORIGINS = [
-    value.strip()
-    for value in os.getenv(
-        "ALLOWED_ORIGINS",
-        "http://127.0.0.1:5173,http://localhost:5173",
-    ).split(",")
-    if value.strip()
-]
+logger = logging.getLogger("evolve.audio_api")
+settings = get_settings()
 
 app = FastAPI(
     title="Evolve AI Vocal Audio API",
-    version="0.3.0",
-    docs_url="/docs",
+    version="0.4.0",
+    docs_url="/docs" if settings.enable_api_docs else None,
     redoc_url=None,
+    openapi_url="/openapi.json" if settings.enable_api_docs else None,
 )
 
+# Bearer tokens are sent in a header, so cookies/credentials are not needed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-    expose_headers=["X-Evolve-Processor", "X-Evolve-Strength"],
+    expose_headers=["X-Evolve-Processor", "X-Evolve-Strength", "X-Request-ID"],
 )
 
 
-class RestorationRequest(BaseModel):
-    artist_id: UUID4
-    authorization_id: UUID4
-    model_id: UUID4
-    input_recording_id: UUID4
+class BodyLimitMiddleware:
+    """Rejects oversized request bodies, including chunked uploads without Content-Length."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = get_settings().max_request_bytes
+        declared = dict(scope["headers"]).get(b"content-length")
+        if declared and declared.isdigit() and int(declared) > limit:
+            return await self._reject(scope, receive, send)
+
+        received = 0
+        exceeded = False
+
+        async def counted_receive():
+            nonlocal received, exceeded
+            if exceeded:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # Frameworks may swallow exceptions raised here, so signal a disconnect instead.
+                    exceeded = True
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded_send(message):
+            if not exceeded:
+                await send(message)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if not exceeded:
+                raise
+        if exceeded:
+            await self._reject(scope, receive, send)
+
+    @staticmethod
+    async def _reject(scope, receive, send):
+        response = JSONResponse({"detail": "Request body too large"}, status_code=413)
+        await response(scope, receive, send)
 
 
-class AuthenticatedUser(BaseModel):
-    id: UUID4
-    aal: str | None = None
+app.add_middleware(BodyLimitMiddleware)
 
 
-def require_poc_test_mode() -> None:
-    if APP_ENV == "production" or not ENABLE_POC_TEST_MODE:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="POC test mode is disabled",
-        )
+@app.middleware("http")
+async def guard_and_log(request: Request, call_next):
+    request_id = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex
+    started = time.monotonic()
+    path = request.url.path
+    if request.method != "OPTIONS" and path != "/health":
+        ip = request.client.host if request.client else "unknown"
+        if not limiter.allow(f"ip:{ip}", get_settings().rate_limit_ip_per_minute):
+            return JSONResponse(
+                {"detail": "Rate limit exceeded"}, status_code=429, headers={"Retry-After": "60", "X-Request-ID": request_id}
+            )
+    try:
+        response = await call_next(request)
+    except Exception:
+        # Log the failure only: never request bodies, tokens or exception payloads.
+        logger.error("unhandled error id=%s path=%s", request_id, path)
+        return JSONResponse({"detail": "Internal server error"}, status_code=500, headers={"X-Request-ID": request_id})
+    response.headers["X-Request-ID"] = request_id
+    response.headers.setdefault("Cache-Control", "no-store")
+    logger.info(
+        "%s %s -> %s %.0fms id=%s",
+        request.method, path, response.status_code, (time.monotonic() - started) * 1000, request_id,
+    )
+    return response
 
 
 async def read_test_wav(file: UploadFile) -> bytes:
-    if file.content_type not in {
-        "audio/wav",
-        "audio/x-wav",
-        "audio/wave",
-        "application/octet-stream",
-    } and not file.filename.lower().endswith(".wav"):
-        raise HTTPException(status_code=415, detail="Milestone 2 POC accepts PCM WAV only")
-
-    data = await file.read()
-    if len(data) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="POC WAV limit is 50 MB")
+    limit = get_settings().max_file_bytes
+    data = bytearray()
+    while chunk := await file.read(1024 * 1024):
+        data.extend(chunk)
+        if len(data) > limit:
+            raise HTTPException(413, f"POC WAV limit is {limit // (1024 * 1024)} MB")
     if len(data) < 44:
-        raise HTTPException(status_code=400, detail="Invalid or empty WAV")
-
-    return data
-
-
-@lru_cache
-def jwks_client() -> PyJWKClient:
-    if not SUPABASE_URL:
-        raise RuntimeError("SUPABASE_URL is not configured")
-    return PyJWKClient(f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json")
+        raise HTTPException(400, "Invalid or empty WAV")
+    if sniff_audio_format(bytes(data[:16])) != "wav":
+        raise HTTPException(415, "Milestone 2 POC accepts PCM WAV only")
+    return bytes(data)
 
 
-def get_bearer_token(authorization: Annotated[str | None, Header()] = None) -> str:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer token required")
-    return authorization.removeprefix("Bearer ").strip()
-
-
-def current_user(token: Annotated[str, Depends(get_bearer_token)]) -> AuthenticatedUser:
+def decode_or_400(data: bytes):
     try:
-        signing_key = jwks_client().get_signing_key_from_jwt(token)
-        claims = jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256", "ES256"],
-            audience="authenticated",
-            issuer=f"{SUPABASE_URL}/auth/v1",
-        )
-        return AuthenticatedUser(id=claims["sub"], aal=claims.get("aal"))
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token") from exc
-
-
-async def postgrest_get(path: str, token: str, params: dict[str, str]) -> list[dict]:
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-        raise HTTPException(status_code=503, detail="API security configuration is incomplete")
-    headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=10) as client:
-        response = await client.get(f"{SUPABASE_URL}/rest/v1/{path}", headers=headers, params=params)
-    if response.status_code >= 400:
-        raise HTTPException(status_code=403, detail="Authorization check failed")
-    return response.json()
+        return decode_pcm_wav(data)
+    except AudioValidationError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/health")
 async def health() -> dict[str, str | bool]:
+    current = get_settings()
     return {
         "status": "ok",
         "service": "audio-api",
-        "poc_test_mode": ENABLE_POC_TEST_MODE and APP_ENV != "production",
+        "poc_test_mode": current.enable_poc_test_mode and not current.is_production,
     }
 
 
@@ -151,9 +162,9 @@ async def security_session(user: Annotated[AuthenticatedUser, Depends(current_us
 
 @app.get("/v1/poc/test-tone")
 async def poc_test_tone(
+    _user: Annotated[AuthenticatedUser, Depends(poc_user)],
     duration: Annotated[float, Query(ge=1.0, le=30.0)] = 6.0,
 ) -> StreamingResponse:
-    require_poc_test_mode()
     wav = generate_test_wav(duration_seconds=duration)
     return StreamingResponse(
         io.BytesIO(wav),
@@ -163,30 +174,21 @@ async def poc_test_tone(
 
 
 @app.post("/v1/poc/analyze")
-async def poc_analyze(file: Annotated[UploadFile, File(...)]) -> dict:
-    require_poc_test_mode()
-    data = await read_test_wav(file)
-    try:
-        audio = decode_pcm_wav(data)
-    except AudioValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return analyze(audio)
+async def poc_analyze(
+    _user: Annotated[AuthenticatedUser, Depends(poc_user)],
+    file: Annotated[UploadFile, File(...)],
+) -> dict:
+    return analyze(decode_or_400(await read_test_wav(file)))
 
 
 @app.post("/v1/poc/restore")
 async def poc_restore(
+    _user: Annotated[AuthenticatedUser, Depends(poc_user)],
     file: Annotated[UploadFile, File(...)],
     strength: Annotated[float, Query(ge=0.0, le=1.0)] = 0.55,
 ) -> StreamingResponse:
-    require_poc_test_mode()
-    data = await read_test_wav(file)
-    try:
-        audio = decode_pcm_wav(data)
-        restored = restore(audio, strength=strength)
-        output = encode_pcm16_wav(restored)
-    except AudioValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
+    audio = decode_or_400(await read_test_wav(file))
+    output = encode_pcm16_wav(restore(audio, strength=strength))
     return StreamingResponse(
         io.BytesIO(output),
         media_type="audio/wav",
@@ -200,14 +202,10 @@ async def poc_restore(
 
 @app.post("/v1/poc/reference-profile")
 async def poc_reference_profile(
+    _user: Annotated[AuthenticatedUser, Depends(poc_user)],
     reference: Annotated[UploadFile, File(...)],
 ) -> dict:
-    require_poc_test_mode()
-    data = await read_test_wav(reference)
-    try:
-        audio = decode_pcm_wav(data)
-    except AudioValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audio = decode_or_400(await read_test_wav(reference))
     return {
         "processor": "milestone2-reference-profile-v1",
         "profile": reference_profile(audio),
@@ -217,21 +215,15 @@ async def poc_reference_profile(
 
 @app.post("/v1/poc/restore-reference")
 async def poc_restore_reference(
+    _user: Annotated[AuthenticatedUser, Depends(poc_user)],
     current: Annotated[UploadFile, File(...)],
     reference: Annotated[UploadFile, File(...)],
     strength: Annotated[float, Query(ge=0.0, le=1.0)] = 0.55,
 ) -> StreamingResponse:
-    require_poc_test_mode()
-    current_data = await read_test_wav(current)
-    reference_data = await read_test_wav(reference)
-    try:
-        current_audio = decode_pcm_wav(current_data)
-        reference_audio = decode_pcm_wav(reference_data)
-        restored, _ = restore_to_reference(current_audio, reference_audio, strength=strength)
-        output = encode_pcm16_wav(restored)
-    except AudioValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
+    current_audio = decode_or_400(await read_test_wav(current))
+    reference_audio = decode_or_400(await read_test_wav(reference))
+    restored, _ = restore_to_reference(current_audio, reference_audio, strength=strength)
+    output = encode_pcm16_wav(restored)
     return StreamingResponse(
         io.BytesIO(output),
         media_type="audio/wav",
@@ -249,59 +241,6 @@ async def create_restoration_job(
     token: Annotated[str, Depends(get_bearer_token)],
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> dict[str, str]:
-    artists = await postgrest_get(
-        "artists",
-        token,
-        {"select": "id,organization_id", "id": f"eq.{request.artist_id}", "limit": "1"},
-    )
-    if not artists:
-        raise HTTPException(status_code=403, detail="Artist access denied")
-
-    auth_rows = await postgrest_get(
-        "artist_authorizations",
-        token,
-        {
-            "select": "id,status,permitted_uses,effective_at,expires_at",
-            "id": f"eq.{request.authorization_id}",
-            "artist_id": f"eq.{request.artist_id}",
-            "status": "eq.approved",
-            "limit": "1",
-        },
-    )
-    if not auth_rows:
-        raise HTTPException(status_code=403, detail="Active artist authorization required")
-    permitted = auth_rows[0].get("permitted_uses") or []
-    if "studio_restoration" not in permitted and "live_performance" not in permitted:
-        raise HTTPException(status_code=403, detail="Authorization does not permit vocal processing")
-
-    models = await postgrest_get(
-        "voice_models",
-        token,
-        {
-            "select": "id,status,authorization_id",
-            "id": f"eq.{request.model_id}",
-            "artist_id": f"eq.{request.artist_id}",
-            "authorization_id": f"eq.{request.authorization_id}",
-            "limit": "1",
-        },
-    )
-    if not models or models[0].get("status") not in {"approved", "active"}:
-        raise HTTPException(status_code=403, detail="Approved model required")
-
-    recordings = await postgrest_get(
-        "recordings",
-        token,
-        {
-            "select": "id,artist_id,storage_path",
-            "id": f"eq.{request.input_recording_id}",
-            "artist_id": f"eq.{request.artist_id}",
-            "limit": "1",
-        },
-    )
-    if not recordings:
-        raise HTTPException(status_code=403, detail="Input recording access denied")
-
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail=f"Security gate passed for user {user.id}; authorized model inference is the next Milestone 2 step",
-    )
+    await authorize_processing(user, token, request)
+    # No inference engine exists yet. The gate above is the contract Milestone 3 must keep.
+    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Authorization verified; processing engine not implemented")

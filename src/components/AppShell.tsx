@@ -2,27 +2,26 @@ import type { ReactNode } from "react";
 import { Activity, AudioLines, Beaker, Building2, FileUp, KeyRound, LayoutDashboard, LogOut, Mic2, ShieldCheck, Sparkles, UserCheck, UserPlus, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { experienceLabel, type Experience } from "../auth/roles";
+import { accessFor, experienceLabel, type Experience } from "../auth/roles";
 
 const navItems = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/organizations", label: "Organizations", icon: Building2, experiences: ["platform_admin"] },
-  { to: "/artists", label: "Artists", icon: Users, experiences: ["platform_admin","artist_manager","engineer"] },
-  { to: "/artist-enrollment", label: "Enroll Artist", icon: UserPlus, experiences: ["platform_admin"] },
-  { to: "/authorizations", label: "Authorizations", icon: UserCheck, experiences: ["platform_admin","artist_manager","artist"] },
-  { to: "/secure-upload", label: "Secure Upload", icon: FileUp, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/voice-library", label: "Voice Library", icon: AudioLines, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/voice-profiles", label: "Voice Profiles", icon: Sparkles, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/restoration-experiments", label: "Experiments", icon: Beaker, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/restoration-studio", label: "Restoration Studio", icon: Activity, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/live-performance", label: "Live Performance", icon: Mic2, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/security-setup", label: "Security Setup", icon: KeyRound, experiences: ["platform_admin","artist_manager","engineer","artist"] },
-  { to: "/security-audit", label: "Security & Audit", icon: ShieldCheck, experiences: ["platform_admin","artist_manager","engineer","artist"] },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/organizations", label: "Organizations", icon: Building2 },
+  { to: "/artists", label: "Artists", icon: Users },
+  { to: "/artist-enrollment", label: "Enroll Artist", icon: UserPlus },
+  { to: "/authorizations", label: "Authorizations", icon: UserCheck },
+  { to: "/secure-upload", label: "Secure Upload", icon: FileUp },
+  { to: "/voice-library", label: "Voice Library", icon: AudioLines },
+  { to: "/voice-profiles", label: "Voice Profiles", icon: Sparkles },
+  { to: "/restoration-experiments", label: "Experiments", icon: Beaker },
+  { to: "/restoration-studio", label: "Restoration Studio", icon: Activity },
+  { to: "/live-performance", label: "Live Performance", icon: Mic2 },
+  { to: "/security-setup", label: "Security Setup", icon: KeyRound },
+  { to: "/security-audit", label: "Security & Audit", icon: ShieldCheck },
 ] as const;
-
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, aal, signOut, experience } = useAuth();
-  const visibleNav = navItems.filter(item => item.experiences.includes(experience as never));
+  const { user, aal, roles, signOut, experience } = useAuth();
+  const visibleNav = navItems.filter(item => accessFor(item.to, roles, aal) !== "needs_role");
 
   return (
     <div className="app-shell">
@@ -60,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <h1>Evolve AI Vocal</h1>
             <p>{experienceLabel(experience as Experience)} • Authorized vocal preservation, restoration, and live performance.</p>
           </div>
-          <div className="environment-pill">Milestone 2 • Voice Restoration POC</div>
+          <div className="environment-pill">Milestone 3.1 • Security Hardening</div>
         </header>
         <section className="page-content">{children}</section>
       </main>
