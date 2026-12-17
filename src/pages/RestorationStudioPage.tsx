@@ -54,7 +54,7 @@ export function RestorationStudioPage() {
     setRestoredUrl("");
     setAnalysis(null);
     setStrength(55);
-    setMessage("POC reset. Select a 16-bit PCM WAV test file.");
+    setMessage("Reset. Select a 16-bit PCM WAV test file.");
   }
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
@@ -115,7 +115,7 @@ export function RestorationStudioPage() {
   async function processVocal() {
     if (!file || !API_URL) return;
     setBusy("restore");
-    setMessage("Processing restoration POC…");
+    setMessage("Processing restoration request…");
     try {
       const form = new FormData();
       let endpoint = "/v1/poc/restore?strength=" + (strength / 100).toFixed(2);
@@ -142,7 +142,7 @@ export function RestorationStudioPage() {
     <div className="stack">
       <div className="page-heading">
         <div>
-          <span className="eyebrow">Milestone 2 • Reference-Conditioned Studio POC</span>
+          <span className="eyebrow">Reference-conditioned DSP workflow</span>
           <h2>Restoration Studio</h2>
           <p>Analyze a current test vocal, optionally add a historical reference profile, and compare a controlled before/after restoration. Real artist audio remains gated by authorization and security verification.</p>
         </div>
@@ -153,7 +153,7 @@ export function RestorationStudioPage() {
 
       <section className="panel">
         <div className="panel-heading">
-          <div><h3>Test Vocal</h3><p className="muted">16-bit PCM WAV • dummy/test audio only for this POC stage</p></div>
+          <div><h3>Test Vocal</h3><p className="muted">16-bit PCM WAV • synthetic or explicitly authorized test audio only</p></div>
           <FlaskConical size={22} />
         </div>
         <div className="poc-upload-row">
@@ -168,7 +168,7 @@ export function RestorationStudioPage() {
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <h3>Historical Reference <span className="status-pill">Optional POC target</span></h3>
+            <h3>Historical Reference <span className="status-pill">Optional reference target</span></h3>
             <p className="muted">Use a second dummy/test WAV to condition broad acoustic characteristics such as presence, dynamics, and spectral balance. This is not voice cloning.</p>
           </div>
           <History size={22} />
@@ -195,7 +195,7 @@ export function RestorationStudioPage() {
           {originalUrl ? <audio className="audio-player" controls src={originalUrl} /> : <div className="wave-placeholder">Select a test WAV file</div>}
         </section>
         <section className="panel">
-          <div className="panel-heading"><h3>Restored Vocal</h3><span className="status-pill status-secure">POC output</span></div>
+          <div className="panel-heading"><h3>Restored Vocal</h3><span className="status-pill status-secure">Output</span></div>
           {restoredUrl ? (
             <>
               <audio className="audio-player" controls src={restoredUrl} />
@@ -220,7 +220,7 @@ export function RestorationStudioPage() {
       )}
 
       <section className="panel">
-        <div className="panel-heading"><h3>Restoration Controls</h3><span className="status-pill">DSP POC v1</span></div>
+        <div className="panel-heading"><h3>Restoration Controls</h3><span className="status-pill">DSP control set</span></div>
         <div className="control-grid">
           <label className="range-control restoration-strength">
             <span>Restoration strength: {strength}%</span>

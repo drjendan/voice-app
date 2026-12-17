@@ -7,12 +7,12 @@ import { accessFor, experienceLabel, type Experience } from "../auth/roles";
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/organizations", label: "Organizations", icon: Building2 },
-  { to: "/artists", label: "Artists", icon: Users },
+  { to: "/artists", label: "Artist Management", icon: Users },
   { to: "/artist-enrollment", label: "Enroll Artist", icon: UserPlus },
   { to: "/authorizations", label: "Authorizations", icon: UserCheck },
   { to: "/secure-upload", label: "Secure Upload", icon: FileUp },
   { to: "/voice-library", label: "Voice Library", icon: AudioLines },
-  { to: "/voice-profiles", label: "Voice Profiles", icon: Sparkles },
+  { to: "/voice-profiles", label: "Voice Model Management", icon: Sparkles },
   { to: "/restoration-experiments", label: "Experiments", icon: Beaker },
   { to: "/restoration-studio", label: "Restoration Studio", icon: Activity },
   { to: "/live-performance", label: "Live Performance", icon: Mic2 },
@@ -22,6 +22,7 @@ const navItems = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, aal, roles, signOut, experience } = useAuth();
   const visibleNav = navItems.filter(item => accessFor(item.to, roles, aal) !== "needs_role");
+  const isDevelopment = import.meta.env.DEV;
 
   return (
     <div className="app-shell">
@@ -59,7 +60,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <h1>Evolve AI Vocal</h1>
             <p>{experienceLabel(experience as Experience)} • Authorized vocal preservation, restoration, and live performance.</p>
           </div>
-          <div className="environment-pill">Milestone 3.1 • Security Hardening</div>
+          <div className="header-actions">
+            {isDevelopment && <div className="environment-pill environment-pill-dev">Development environment</div>}
+          </div>
         </header>
         <section className="page-content">{children}</section>
       </main>

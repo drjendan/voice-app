@@ -106,7 +106,7 @@ export function RestorationExperimentPage(){
   return <div className="stack">
     <div className="page-heading">
       <div>
-        <span className="eyebrow">Milestone 2 • Restoration Experiment</span>
+        <span className="eyebrow">Restoration experiment</span>
         <h2>Restoration Experiment</h2>
         <p>Pair a current vocal with an authorized historical reference, choose an approved model when available, and create a traceable restoration experiment.</p>
       </div>
@@ -151,7 +151,7 @@ export function RestorationExperimentPage(){
           <div><span>Authorization</span><strong>{activeAuthorization?"Approved & active":"Not active"}</strong></div>
         </div>
 
-        <div className="profile-warning">Milestone 2 note: selecting a historical recording defines the experiment target and audit trail. The current DSP POC does not yet transform audio using that historical reference. Model-conditioned restoration is the next engine phase.</div>
+        <div className="profile-warning">Selecting a historical recording defines the experiment target and audit trail. This DSP workflow preserves the authorized, controlled reference-based restoration approach; model-conditioned AI voice conversion remains outside the current release scope.</div>
       </section>
     </div>
 

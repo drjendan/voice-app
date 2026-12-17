@@ -104,9 +104,9 @@ export function ArtistVoiceProfilePage(){
   return <div className="stack">
     <div className="page-heading">
       <div>
-        <span className="eyebrow">Milestone 2 • Artist Voice Intelligence</span>
+        <span className="eyebrow">Artist voice profile</span>
         <h2>Artist Voice Profile</h2>
-        <p>Organize authorized historical and current recordings by artist and era, review training eligibility, and track the approved voice models that will drive restoration experiments.</p>
+        <p>Organize authorized historical and current recordings by artist and era, review training eligibility, and track the approved voice models tied to the current authorization.</p>
       </div>
       <Link className="primary-button link-button" to="/secure-upload"><UploadCloud size={17}/> Add Recording</Link>
     </div>
