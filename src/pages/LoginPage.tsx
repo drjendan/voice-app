@@ -25,7 +25,7 @@ export function LoginPage() {
   return (
     <div className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
-        <img className="auth-brand-logo" src="/evolve-ai-vocal-logo.webp" alt="Evolve AI Vocal" />
+        <img className="auth-brand-logo" src="/evolve-ai-vocal-logo.png" alt="Evolve AI Vocal" />
         <span className="eyebrow">Preserve • Enhance • Empower</span>
         <h2>Secure sign in</h2>
         <p>Authorized access only. Accounts are created by invitation from your organization owner. Sensitive artist activity is audited.</p>
