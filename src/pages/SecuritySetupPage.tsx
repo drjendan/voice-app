@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 
 export function SecuritySetupPage() {
   const { aal, refreshAal } = useAuth();
+  const [password, setPassword] = useState("");
   const [factorId, setFactorId] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -14,7 +15,9 @@ export function SecuritySetupPage() {
   async function loadFactors() {
     if (!supabase) return;
     const { data } = await supabase.auth.mfa.listFactors();
-    setFactors(data?.totp?.filter(f=>f.status==="verified").length ?? 0);
+    const verified = data?.totp?.filter(f => f.status === "verified") ?? [];
+    setFactors(verified.length);
+    if (verified.length) setFactorId(verified[0].id);
   }
 
   useEffect(()=>{ void loadFactors(); },[]);
@@ -42,11 +45,21 @@ export function SecuritySetupPage() {
   return (
     <div className="stack">
       <div className="page-heading"><div><span className="eyebrow">Account protection</span><h2>Security Setup</h2><p>Privileged users should use TOTP multi-factor authentication before handling artist assets.</p></div></div>
+      <form className="panel stack" onSubmit={async event => {
+        event.preventDefault();
+        if (!supabase) return;
+        const { error } = await supabase.auth.updateUser({ password });
+        setPassword("");
+        setMessage(error ? error.message : "Password saved.");
+      }}>
+        <label>Set a password for your invitation<input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+        <button className="primary-button" type="submit">Save password</button>
+      </form>
       <section className="panel">
         <div className="panel-heading"><h3>Multi-factor authentication</h3><span className={"status-pill " + (aal==="aal2" ? "status-secure":"status-progress")}>{aal==="aal2" ? "AAL2 active":"AAL1 session"}</span></div>
         <p className="muted">Verified authenticator factors: {factors}</p>
-        {!qr && <button className="primary-button" onClick={enroll}><KeyRound size={17}/> Enroll authenticator</button>}
-        {qr && <div className="mfa-enroll"><img src={qr} alt="Authenticator QR code"/><label>Verification code<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/></label><button className="primary-button" onClick={verify}><ShieldCheck size={17}/> Verify MFA</button></div>}
+        {!qr && !factors && aal !== "aal2" && <button className="primary-button" onClick={enroll}><KeyRound size={17}/> Enroll authenticator</button>}
+        {factorId && aal !== "aal2" && <div className="mfa-enroll">{qr && <img src={qr} alt="Authenticator QR code"/>}<label>Verification code<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/></label><button className="primary-button" onClick={verify}><ShieldCheck size={17}/> Verify MFA</button></div>}
         {message && <div className="form-message">{message}</div>}
       </section>
     </div>

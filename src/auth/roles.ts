@@ -48,7 +48,10 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
 
 export type AccessDecision = "allowed" | "needs_role" | "needs_mfa";
 
-export function accessFor(path: string, roles: PlatformRole[], aal: "aal1" | "aal2" | null): AccessDecision {
+export function accessFor(path: string, roles: PlatformRole[], aal: "aal1" | "aal2" | null, platformAdmin = false): AccessDecision {
+  // ProtectedRoute requires a session. First-time invitees have no memberships yet.
+  if (path === "/security-setup") return "allowed";
+  if (path === "/organizations" && platformAdmin) return aal === "aal2" ? "allowed" : "needs_mfa";
   const rule = ROUTE_RULES[path];
   if (!rule) return "needs_role";
   if (!rule.roles.some(role => roles.includes(role))) return "needs_role";

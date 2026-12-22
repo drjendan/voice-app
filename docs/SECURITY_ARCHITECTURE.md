@@ -57,3 +57,11 @@ A model version permanently binds an artist, authorization and unique artist-pre
 Model writes and model-backed jobs and experiments lock the relevant rows FOR SHARE and check approval and wall-clock validity after waiting. Revocation can proceed after the transaction ends. Job transitions recheck the exact grant. Experiments require matching restoration consent. Authenticated model writers need organization membership, the existing artist role and AAL2. Storage policies check the exact path and grant, with approved or active status required for download. Revocation preserves metadata and audit history.
 
 The API must continue checking the specific requested operation in authz.py. Jobs have no operation column. Never use service credentials for user downloads, as privileged reads bypass RLS. Revalidate at execution and delivery. Database checks cannot recall issued URLs or bytes already fetched. Keep signed URLs short-lived and test real expiry before release.
+
+## Development identity and session boundaries
+
+Only authenticated sessions can enter Security Setup. A new invitee may establish a password and verify TOTP without tenant membership. The UI queries memberships for the current UUID only. A separate is_platform_admin check allows first organization creation at AAL2. Database functions and RLS enforce access independently. Initial elevation must include an audit insert in the same transaction. Existing organization creation and membership triggers cover subsequent actions.
+
+The development build accepts only the verified Supabase URL. Netlify CSP pins its HTTPS and WebSocket origins. Hosted audio requests stop before token access. Local requests require an explicit loopback endpoint and refuse redirects. Never promote these development settings to production.
+
+Six [local concurrency cases](MILESTONE_3_1B_2_AUTHENTICATION_VALIDATION.md#revocation-ordering) verified both commit orders. Check active consent before dispatch, periodically while processing, and before releasing results. Cancel or quarantine work on revocation. Prefer authenticated streaming for immediate cutoff and short-lived signed URLs otherwise.

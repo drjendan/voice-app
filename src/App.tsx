@@ -20,8 +20,9 @@ import { AuthorizationPage } from "./pages/AuthorizationPage";
 import { SecureUploadPage } from "./pages/SecureUploadPage";
 
 function GuardedPage({ path, children }: { path: string; children: ReactNode }) {
-  const { roles, aal } = useAuth();
-  const decision = accessFor(path, roles, aal);
+  const { roles, aal, platformAdmin } = useAuth();
+  if (path === "/" && !roles.length) return <Navigate to={platformAdmin ? "/organizations" : "/security-setup"} replace />;
+  const decision = accessFor(path, roles, aal, platformAdmin);
   if (decision === "needs_mfa") return <Navigate to="/security-setup" replace state={{ reason: "mfa" }} />;
   if (decision === "needs_role") {
     return <div className="panel"><h3>Access restricted</h3><p className="muted">Your account has no role that permits this page. Access is granted by invitation from an organization owner.</p></div>;

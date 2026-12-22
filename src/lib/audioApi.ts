@@ -1,6 +1,9 @@
+import { sessionIsCurrent } from "../auth/session";
 import { supabase } from "./supabase";
 
-export const API_URL = (import.meta.env.VITE_AUDIO_API_URL || "https://evolve-ai-vocal-audio-api.onrender.com").replace(/\/$/, "");
+import { developmentApi } from "./environment";
+
+export const API_URL = import.meta.env.DEV ? developmentApi(import.meta.env.VITE_AUDIO_API_URL) : "";
 
 const FALLBACK_MESSAGES: Record<number, string> = {
   401: "Your session has expired. Please sign in again.",
@@ -19,13 +22,15 @@ export function describeApiError(status: number, detail?: string): string {
 
 // All audio API calls carry the signed-in user's Supabase access token.
 export async function audioApiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  if (!API_URL || !/^\/(?![\/\\])/.test(path)) throw new Error("Development processing is unavailable.");
   if (!supabase) throw new Error("Supabase is not configured.");
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) throw new Error(FALLBACK_MESSAGES[401]);
+  if (!token || !sessionIsCurrent(data.session?.expires_at)) throw new Error(FALLBACK_MESSAGES[401]);
 
   const response = await fetch(API_URL + path, {
     ...init,
+    redirect: "error",
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {

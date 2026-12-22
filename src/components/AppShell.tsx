@@ -20,8 +20,8 @@ const navItems = [
   { to: "/security-audit", label: "Security & Audit", icon: ShieldCheck },
 ] as const;
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, aal, roles, signOut, experience } = useAuth();
-  const visibleNav = navItems.filter(item => accessFor(item.to, roles, aal) !== "needs_role");
+  const { user, aal, roles, signOut, experience, platformAdmin } = useAuth();
+  const visibleNav = navItems.filter(item => accessFor(item.to, roles, aal, platformAdmin) !== "needs_role");
   const isDevelopment = import.meta.env.DEV;
 
   return (

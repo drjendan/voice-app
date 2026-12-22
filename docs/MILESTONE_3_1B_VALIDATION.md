@@ -14,11 +14,11 @@ After 0006, all 12 public tables have RLS enabled. Catalog checks found 30 forei
 
 **Resolved by 0007.** Before remediation, the expanded rollback test failed with `FAIL (was allowed): model consent must match artist`. An owner registered model metadata for artist A using artist B's authorization. The model policy checks role and the foreign key checks existence. See [remediation evidence](MILESTONE_3_1B_1_SECURITY_REMEDIATION.md). All 94 checks passed after migration. Cross-owner model reads were denied.
 
-The original suite passed after correcting the test helper to use ROW_COUNT for top-level modifying CTEs (initial error 0A000). It covered artist isolation, recording access, consent states, role limits, simulated AAL2, invitations, audit protection and storage metadata. The expanded suite checks SQLSTATEs for denials. The smoke file is a manual checklist. Live file transfers, signed URL lifetime and real MFA remain unverified. After testing there were zero Auth users, admins, organizations, models, objects and audit events.
+The original suite passed after correcting the test helper to use ROW_COUNT for top-level modifying CTEs (initial error 0A000). It covered artist isolation, recording access, consent states, role limits, simulated AAL2, invitations, audit protection and storage metadata. The expanded suite checks SQLSTATEs for denials. The smoke file is a manual checklist. Live file transfers and signed URL lifetime remain unverified. Real TOTP passed in 3.1B.2. After testing there were zero Auth users, admins, organizations, models, objects and audit events.
 
 ## Auth follow-up
 
-Email is enabled and auto-confirm is off. Public signup remains open. Disable new signups in development Auth, verify TOTP enrollment and verification, and restrict Site URL and redirects to verified development endpoints. After owner approval invite the initial admin, confirm email, enroll MFA and bootstrap platform_admins as described in the setup guide. Invite disposable users and assign least-privilege organization and artist roles. No live invitations or role changes were made.
+Email is enabled and auto-confirm is off. Public signup remains open. Disable new signups in development Auth, retain verified TOTP support and restrict Site URL and redirects to verified development endpoints. After owner approval invite the initial admin, confirm email, enroll MFA and bootstrap platform_admins as described in the setup guide. Invite disposable users and assign least-privilege organization and artist roles. No live invitations or role changes were made.
 
 ## Supabase development validation
 
@@ -26,7 +26,8 @@ Email is enabled and auto-confirm is off. Public signup remains open. Disable ne
 - [x] Auth email provider enabled
 - [ ] Public sign-ups disabled
 - [x] Email confirmation required
-- [ ] TOTP MFA enabled for privileged users
+- [x] Real TOTP enrollment and challenge verified on a disposable identity
+- [ ] Verify the approved owner at AAL2 after invitation
 - [x] Migration `0001` applied successfully
 - [x] Migration `0002` applied successfully
 - [x] Migration `0003` applied successfully
@@ -86,6 +87,10 @@ Email is enabled and auto-confirm is off. Public signup remains open. Disable ne
 - [ ] Cross-artist access is denied
 - [ ] Unauthorized API requests are denied
 - [ ] Audit events are recorded and append-only
+
+## 3.1B.2 follow-up
+
+[Authentication and concurrency evidence](MILESTONE_3_1B_2_AUTHENTICATION_VALIDATION.md). Public signup remains enabled. Netlify development build variables are missing. No owner invitation or grant has been made.
 
 ## Stop condition
 

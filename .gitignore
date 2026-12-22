@@ -10,9 +10,15 @@ build/
 
 # local env / secrets
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+supabase/.temp/
+.netlify/
+*.tsbuildinfo
+/vite.config.js
+/vite.config.d.ts
+*.key
+*.pem
 
 # IDE / OS
 .vscode/

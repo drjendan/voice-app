@@ -20,7 +20,7 @@ At the time of this write-up:
 
 ## Target environment names
 
-[Supabase voice-app-dev](https://supabase.com/dashboard/project/cvnqdwunhibzbzutnryo) uses reference `cvnqdwunhibzbzutnryo` and URL https://cvnqdwunhibzbzutnryo.supabase.co. [Netlify voice-app-dev](https://app.netlify.com/projects/voice-app-dev/overview) already exists. Verify its published origin before configuring redirects or CORS.
+[Supabase voice-app-dev](https://supabase.com/dashboard/project/cvnqdwunhibzbzutnryo) uses reference `cvnqdwunhibzbzutnryo` and URL https://cvnqdwunhibzbzutnryo.supabase.co. [Netlify voice-app-dev](https://app.netlify.com/projects/voice-app-dev/overview) already exists. Verified site origin https://voice-app-dev.netlify.app. See [3.1B.2 validation](MILESTONE_3_1B_2_AUTHENTICATION_VALIDATION.md) before onboarding.
 
 See [validation results](MILESTONE_3_1B_VALIDATION.md) before proceeding. Render requires separate approval.
 
@@ -69,7 +69,7 @@ Use only the approved development reference above. Stop if the linked reference 
 4. In Auth > Providers > Email, configure password sign-in.
 5. In Authentication > Multi-Factor Authentication, enable both enrollment and verification for the authenticator app (TOTP). Save and confirm both settings.
    - In Authentication > Sign In / Providers, turn off **Allow new users to sign up**, keep **Confirm email** on and keep Email enabled. Save, reload and verify the switches.
-   - In Authentication > URL Configuration, set Site URL to the exact verified HTTPS origin of voice-app-dev on Netlify. Until a dev frontend is available, use the running local dev origin (for example http://127.0.0.1:5173). Allow only the exact development return URLs used for login and invitations, including the root URL with trailing slash. Avoid wildcard previews and production URLs. Confirm the invitation returns to the intended application before onboarding anyone.
+   - In Authentication > URL Configuration, set Site URL to `https://voice-app-dev.netlify.app`. Permit only `https://voice-app-dev.netlify.app/` and `http://127.0.0.1:5173/` as returns. Use the root for invitations. No additional callback route is implemented.
    - See Supabase [Auth settings](https://supabase.com/docs/guides/auth/general-configuration), [TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) and [redirects](https://supabase.com/docs/guides/auth/redirect-urls).
 6. Verify linked migration history. Versions 0001 through 0007 are already applied.
 
@@ -95,24 +95,7 @@ Important dependency note:
 
 The security migration intentionally requires a row in `public.platform_admins` before organization creation is allowed. This prevents a deadlock in a fresh dev project.
 
-Required sequence:
-
-1. After explicit owner approval, invite the initial user in Supabase Auth for the platform owner.
-2. Use Authentication > Users > Add user > Send invitation. Have the approved owner follow the email link and open `/security-setup`, select **Enroll authenticator**, scan the QR privately, enter the current code and select **Verify MFA**. Verify the confirmed account UUID and verified TOTP factor before bootstrap.
-3. In the Supabase SQL editor, insert the first row into `public.platform_admins`:
-
-```sql
-insert into public.platform_admins (user_id)
-select id
-from auth.users
-where id = '<approved-owner-uuid>'::uuid and email_confirmed_at is not null
-  and exists (select 1 from auth.mfa_factors f where f.user_id = auth.users.id
-              and f.factor_type = 'totp' and f.status = 'verified')
-on conflict do nothing;
-```
-
-4. The user must have an MFA session (AAL2) before calling `public.create_organization(...)`.
-5. Do not create the first platform admin row before the corresponding Supabase user exists.
+Follow the [audited bootstrap procedure](MILESTONE_3_1B_2_AUTHENTICATION_VALIDATION.md#owner-onboarding) only after explicit approval. Confirm the correct origin is serving this build before sending an invitation.
 
 ### Invitation-based access
 
@@ -227,7 +210,9 @@ Do not commit actual values. Use Netlify environment variables.
 
 - `VITE_SUPABASE_URL=https://cvnqdwunhibzbzutnryo.supabase.co`
 - `VITE_SUPABASE_ANON_KEY=<dev-anon-key>`
-- `VITE_AUDIO_API_URL=https://<dev-render-service>.onrender.com`
+- `VITE_AUDIO_API_URL=`
+
+Leave the API blank. Hosted processing is disabled until a reviewed change permits a development endpoint and updates CSP. Local Vite accepts only an explicitly configured HTTP loopback API on port 8000. This branch pins development Supabase and must not be deployed to production.
 
 ### Deployment configuration
 

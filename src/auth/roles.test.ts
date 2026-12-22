@@ -1,3 +1,4 @@
+import { sessionIsCurrent } from "./session";
 import { describe, expect, it } from "vitest";
 import { accessFor, ROUTE_RULES } from "./roles";
 
@@ -30,4 +31,19 @@ describe("accessFor", () => {
     expect(accessFor("/nope", ["platform_owner"], "aal2")).toBe("needs_role");
     expect(Object.keys(ROUTE_RULES)).toContain("/restoration-studio");
   });
+});
+
+it("allows onboarding without granting tenant access", () => {
+  expect(accessFor("/security-setup", [], "aal1")).toBe("allowed");
+  expect(accessFor("/organizations", [], "aal2")).toBe("needs_role");
+  expect(accessFor("/organizations", [], "aal1", true)).toBe("needs_mfa");
+  expect(accessFor("/organizations", [], "aal2", true)).toBe("allowed");
+  expect(accessFor("/voice-library", [], "aal2", true)).toBe("needs_role");
+});
+
+it("fails closed for missing and expired sessions at the expiry boundary", () => {
+  expect(sessionIsCurrent(undefined, 1000)).toBe(false);
+  expect(sessionIsCurrent(1, 1000)).toBe(false);
+  expect(sessionIsCurrent(1, 1001)).toBe(false);
+  expect(sessionIsCurrent(2, 1000)).toBe(true);
 });

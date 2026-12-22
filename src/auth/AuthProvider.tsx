@@ -11,6 +11,7 @@ type AuthContextValue = {
   loading: boolean;
   aal: Aal;
   roles: PlatformRole[];
+  platformAdmin: boolean;
   experience: Experience;
   refreshAal: () => Promise<void>;
   refreshRoles: () => Promise<void>;
@@ -28,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [aal, setAal] = useState<Aal>(null);
+  const [platformAdmin, setPlatformAdmin] = useState(false);
   const [roles, setRoles] = useState<PlatformRole[]>([]);
 
   const refreshAal = async () => {
@@ -37,13 +39,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshRoles = async () => {
-    if (!supabase) return setRoles([]);
+    if (!supabase) return;
+    const { data: { session: current } } = await supabase.auth.getSession();
+    if (!current) return;
     // Claims pending invitations for the confirmed email; absent before migration 0006.
     await supabase.rpc("accept_invitations").then(() => undefined, () => undefined);
-    const [{ data: orgRoles }, { data: artistRoles }] = await Promise.all([
-      supabase.from("organization_memberships").select("role"),
-      supabase.from("artist_memberships").select("role"),
+    const [{ data: orgRoles }, { data: artistRoles }, admin] = await Promise.all([
+      supabase.from("organization_memberships").select("role").eq("user_id", current.user.id),
+      supabase.from("artist_memberships").select("role").eq("user_id", current.user.id),
+      supabase.rpc("is_platform_admin"),
     ]);
+    if ((await supabase.auth.getSession()).data.session?.user.id !== current.user.id) return;
+    setPlatformAdmin(admin.data === true);
     const combined = [...(orgRoles ?? []), ...(artistRoles ?? [])]
       .map(row => row.role as PlatformRole);
     setRoles(Array.from(new Set(combined)));
@@ -71,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         setAal(null);
         setRoles([]);
+        setPlatformAdmin(false);
       }
     });
 
@@ -85,12 +93,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loading,
     aal,
     roles,
+    platformAdmin,
     experience,
     refreshAal,
     refreshRoles,
     hasAnyRole: (...allowed) => allowed.some(role => roles.includes(role)),
     signOut: async () => { if (supabase) await supabase.auth.signOut(); },
-  }), [session, loading, aal, roles, experience]);
+  }), [session, loading, aal, roles, platformAdmin, experience]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

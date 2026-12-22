@@ -1,16 +1,17 @@
+import { sessionIsCurrent } from "../auth/session";
 import { FormEvent, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
 
 export function LoginPage() {
-  const { user } = useAuth();
+  const { session } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to="/" replace />;
+  if (session?.user && sessionIsCurrent(session.expires_at)) return <Navigate to="/" replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();

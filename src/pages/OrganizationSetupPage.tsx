@@ -1,3 +1,4 @@
+import { useAuth } from "../auth/AuthProvider";
 import { FormEvent, useEffect, useState } from "react";
 import { Building2, Plus } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -5,6 +6,7 @@ import { supabase } from "../lib/supabase";
 type Org = { id:string; name:string };
 
 export function OrganizationSetupPage() {
+  const { refreshRoles } = useAuth();
   const [orgs,setOrgs]=useState<Org[]>([]);
   const [name,setName]=useState("");
   const [message,setMessage]=useState("");
@@ -23,7 +25,7 @@ export function OrganizationSetupPage() {
     e.preventDefault();
     if (!supabase) return;
     const { error } = await supabase.rpc("create_organization",{org_name:name});
-    if (error) setMessage(error.message); else { setName(""); setMessage("Organization created."); await load(); }
+    if (error) setMessage(error.message); else { setName(""); setMessage("Organization created."); await Promise.all([load(), refreshRoles()]); }
   }
 
   async function invite(e:FormEvent) {
