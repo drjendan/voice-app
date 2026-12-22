@@ -1,43 +1,46 @@
 # Milestone 3.1B Validation
 
-This validation plan covers the staged development-environment setup for Evolve AI Vocal. It is intentionally scoped to preparation and verification only; no production data, production credentials, or production deployment resources are touched.
+## Development database review, 2026-12-22
 
-## Validation status
+[Supabase voice-app-dev](https://supabase.com/dashboard/project/cvnqdwunhibzbzutnryo) uses reference `cvnqdwunhibzbzutnryo` and URL https://cvnqdwunhibzbzutnryo.supabase.co. [Netlify voice-app-dev](https://app.netlify.com/projects/voice-app-dev/overview) already exists. Verify its published origin before configuring redirects or CORS.
 
-- Branch: `milestone-3-1-security-hardening`
-- Commit: `54a68a3`
-- Working tree: clean
-- Production deployment status: not modified
-- Approval status: waiting for product-owner confirmation before any infrastructure changes
+Branch `milestone-3-1-security-hardening` at `87c2636821e3d7da204106a38832f3d5f3a5c644` had no tracked changes. CLI metadata was untracked. Dashboard cleanup and the official PNG remain intact.
 
-## Pre-flight checks
+Authenticated CLI listing and relink confirmed the development reference despite the primary branch label `production`. Remote history was empty. Public relations and functions, public/storage policies, Auth users, buckets and objects all counted zero. The linked dry run listed only 0001 through 0006 in order, without seeds or roles. Push succeeded and remote history matched all six versions.
 
-- [ ] Confirm the correct branch is checked out.
-- [ ] Confirm there are no uncommitted changes.
-- [ ] Confirm the repo has no secrets or real artist media staged.
-- [ ] Confirm the production deployment remains untouched.
-- [ ] Confirm no GPU work has started.
+After 0006, all 12 public tables have RLS enabled. Catalog checks found 30 foreign keys, 18 functions, 9 enabled application triggers, 24 public policies and 7 storage policies. All three expected buckets are private.
+
+## Security findings
+
+**Resolved by 0007.** Before remediation, the expanded rollback test failed with `FAIL (was allowed): model consent must match artist`. An owner registered model metadata for artist A using artist B's authorization. The model policy checks role and the foreign key checks existence. See [remediation evidence](MILESTONE_3_1B_1_SECURITY_REMEDIATION.md). All 94 checks passed after migration. Cross-owner model reads were denied.
+
+The original suite passed after correcting the test helper to use ROW_COUNT for top-level modifying CTEs (initial error 0A000). It covered artist isolation, recording access, consent states, role limits, simulated AAL2, invitations, audit protection and storage metadata. The expanded suite checks SQLSTATEs for denials. The smoke file is a manual checklist. Live file transfers, signed URL lifetime and real MFA remain unverified. After testing there were zero Auth users, admins, organizations, models, objects and audit events.
+
+## Auth follow-up
+
+Email is enabled and auto-confirm is off. Public signup remains open. Disable new signups in development Auth, verify TOTP enrollment and verification, and restrict Site URL and redirects to verified development endpoints. After owner approval invite the initial admin, confirm email, enroll MFA and bootstrap platform_admins as described in the setup guide. Invite disposable users and assign least-privilege organization and artist roles. No live invitations or role changes were made.
 
 ## Supabase development validation
 
-- [ ] New project created: `evolve-ai-vocal-dev`
-- [ ] Auth email provider enabled
+- [x] New project created: `voice-app-dev`
+- [x] Auth email provider enabled
 - [ ] Public sign-ups disabled
-- [ ] Email confirmation required
+- [x] Email confirmation required
 - [ ] TOTP MFA enabled for privileged users
-- [ ] Migration `0001` applied successfully
-- [ ] Migration `0002` applied successfully
-- [ ] Migration `0003` applied successfully
-- [ ] Migration `0004` applied successfully
-- [ ] Migration `0005` applied successfully
-- [ ] Migration `0006` applied successfully
+- [x] Migration `0001` applied successfully
+- [x] Migration `0002` applied successfully
+- [x] Migration `0003` applied successfully
+- [x] Migration `0004` applied successfully
+- [x] Migration `0005` applied successfully
+- [x] Migration `0006` applied successfully
+- [x] Migration `0007` applied and verified
 - [ ] Initial admin user created
 - [ ] First row inserted into `public.platform_admins`
 - [ ] Invitation-based access is configured
-- [ ] `artist-audio`, `artist-models`, and `authorization-docs` buckets are private
+- [x] `artist-audio`, `artist-models`, and `authorization-docs` buckets are private
 - [ ] Signed URLs are short-lived
-- [ ] `supabase/tests/rls_hardening_tests.sql` executed in a disposable environment
-- [ ] Cross-artist access denial confirmed
+- [x] `supabase/tests/rls_hardening_tests.sql` executed in a disposable environment
+- [x] Cross-artist recording and model reads denied
 
 ## Render development validation
 
@@ -56,7 +59,7 @@ This validation plan covers the staged development-environment setup for Evolve 
 
 ## Netlify development validation
 
-- [ ] Netlify project created: `evolve-ai-vocal-dev`
+- [x] Netlify project created: `voice-app-dev`
 - [ ] Branch: `milestone-3-1-security-hardening`
 - [ ] Build command: `npm run build`
 - [ ] Publish directory: `dist`
@@ -86,4 +89,4 @@ This validation plan covers the staged development-environment setup for Evolve 
 
 ## Stop condition
 
-This validation remains on hold until the product owner approves infrastructure creation and the exact environment setup sequence. No production deployment or production data handling is performed during this milestone stage.
+Production was untouched. Hold Render and deployment pending Auth validation and product-owner approval.

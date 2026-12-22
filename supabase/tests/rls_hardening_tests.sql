@@ -2,13 +2,14 @@
 --
 --   NEVER run against production or any project that holds real artist data.
 --
--- Prerequisites: migrations 0001-0006 applied. Run as the `postgres` role (SQL editor or psql):
+-- Prerequisites: migrations 0001-0007 applied. Run as the `postgres` role (SQL editor or psql):
 --   psql "$DISPOSABLE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_hardening_tests.sql
 --
 -- The script runs in one transaction and ends with ROLLBACK, so no data persists.
 -- Any failed assertion raises an exception (non-zero exit with ON_ERROR_STOP).
 
 begin;
+set local plpgsql.check_asserts = on;
 
 -- Fixture ids -----------------------------------------------------------------------------
 create temp table ids (name text primary key, id uuid not null);
@@ -57,6 +58,8 @@ begin
   begin
     execute stmt;
   exception when others then
+    if sqlstate not in ('42501','P0001','23514','23505') then raise; end if;
+    if label = 'model consent must match artist' and sqlstate <> '23514' then raise; end if;
     raise notice 'PASS (denied): %  [%]', label, sqlerrm;
     return;
   end;
@@ -74,7 +77,9 @@ end $$;
 create function pg_temp.expect_count(label text, stmt text, expected bigint) returns void language plpgsql as $$
 declare actual bigint;
 begin
-  execute 'select count(*) from (' || stmt || ') q' into actual;
+  -- Keep data-modifying WITH clauses at the top level.
+  execute stmt;
+  get diagnostics actual = row_count;
   if actual <> expected then raise exception 'FAIL: % expected % rows, got %', label, expected, actual; end if;
   raise notice 'PASS (% rows): %', actual, label;
 end $$;
@@ -128,6 +133,18 @@ end $$;
 -- 2. Cross-artist isolation ----------------------------------------------------------------
 select pg_temp.as_user('owner_a');
 select pg_temp.expect_count('owner_a sees only own artists', 'select 1 from public.artists', 2);
+select pg_temp.expect_count('owner_a sees only org_a', 'select 1 from public.organizations', 1);
+select pg_temp.expect_ok('owner can register own model', $sql$
+  insert into public.voice_models(artist_id,name,version,storage_path,authorization_id)
+  values(pg_temp.id('artist_a'),'Synthetic','1',pg_temp.id('artist_a')::text || '/test',pg_temp.id('auth_a'))
+$sql$);
+select pg_temp.as_user('owner_b');
+select pg_temp.expect_count('other owner cannot see model', 'select 1 from public.voice_models', 0);
+select pg_temp.as_user('owner_a');
+select pg_temp.expect_denied('model consent must match artist', $sql$
+  insert into public.voice_models(artist_id,name,version,storage_path,authorization_id)
+  values(pg_temp.id('artist_a'),'Synthetic','2',pg_temp.id('artist_a')::text || '/test2',pg_temp.id('auth_b'))
+$sql$);
 select pg_temp.expect_count('owner_a cannot see artist_b', format('select 1 from public.artists where id = %L', pg_temp.id('artist_b')), 0);
 select pg_temp.expect_count('owner_a cannot see artist_b recordings', format('select 1 from public.recordings where artist_id = %L', pg_temp.id('artist_b')), 0);
 select pg_temp.expect_count('owner_a cannot read artist_b audio object', format('select 1 from storage.objects where bucket_id = ''artist-audio'' and name like %L', pg_temp.id('artist_b')::text || '/%'), 0);
@@ -275,4 +292,90 @@ do $$ begin
   raise notice 'PASS: bucket privacy and limits';
 end $$;
 
+-- 10. Exact model binding and lifecycle. Fail on unexpected SQLSTATEs.
+select pg_temp.as_admin();
+insert into public.artist_authorizations(artist_id,status,permitted_uses)
+values (pg_temp.id('artist_c'),'approved','{studio_restoration}'),
+       (pg_temp.id('artist_a'),'approved','{studio_restoration}');
+insert into ids select 'other_' || case when artist_id=pg_temp.id('artist_a') then 'a' else 'c' end,id
+  from public.artist_authorizations where artist_id in (pg_temp.id('artist_a'),pg_temp.id('artist_c'))
+  and id not in (pg_temp.id('auth_a'),pg_temp.id('auth_c_expired'));
+insert into ids select 'model',id from public.voice_models where name='Synthetic';
+create function pg_temp.add_model(grant_id uuid, artist uuid default pg_temp.id('artist_a'))
+returns void language sql as $$
+  insert into public.voice_models(artist_id,name,version,storage_path,authorization_id)
+  values(artist,'Probe',gen_random_uuid()::text,artist::text || '/' || gen_random_uuid(),grant_id)
+$$;
+create function pg_temp.use_model() returns void language sql as $$
+  insert into public.processing_jobs(artist_id,requested_by,model_id)
+  values(pg_temp.id('artist_a'),pg_temp.id('owner_a'),pg_temp.id('model'))
+$$;
+create function pg_temp.reject(label text, stmt text, expected text default '23514')
+returns void language plpgsql as $$
+begin
+  begin
+    execute stmt;
+  exception when others then
+    if sqlstate <> expected then raise; end if;
+    return;
+  end;
+  raise exception 'FAIL (was allowed): %', label;
+end $$;
+
+select pg_temp.as_user('owner_a');
+select pg_temp.reject('same organization, different artist', $$select pg_temp.add_model(pg_temp.id('other_c'))$$);
+select pg_temp.reject('missing grant', $$select pg_temp.add_model(null)$$);
+select pg_temp.reject('expired grant', $$select pg_temp.add_model(pg_temp.id('auth_c_expired'),pg_temp.id('artist_c'))$$);
+select pg_temp.reject('change artist', $$update public.voice_models set artist_id=pg_temp.id('artist_c')$$);
+select pg_temp.reject('swap grant', $$update public.voice_models set authorization_id=pg_temp.id('other_a')$$);
+select pg_temp.reject('swap organization', $$update public.artists set organization_id=pg_temp.id('org_b') where id=pg_temp.id('artist_a')$$);
+select pg_temp.reject('transfer consent', $$update public.artist_authorizations set artist_id=pg_temp.id('artist_c') where id=pg_temp.id('auth_a')$$);
+select pg_temp.reject('inactive model', 'select pg_temp.use_model()');
+select pg_temp.as_user('viewer_a');
+select pg_temp.reject('viewer write', $$select pg_temp.add_model(pg_temp.id('auth_a'))$$,'42501');
+select pg_temp.as_user('owner_a','aal1');
+select pg_temp.reject('low assurance write', $$select pg_temp.add_model(pg_temp.id('auth_a'))$$,'42501');
+select pg_temp.expect_count('low assurance approval', $$update public.voice_models set status='approved'$$,0);
+select pg_temp.as_user('owner_a');
+select pg_temp.expect_count('owner approval', $$update public.voice_models set status='approved'$$,1);
+select pg_temp.expect_ok('authorized use','select pg_temp.use_model()');
+select pg_temp.expect_count('locking reads held through transaction', $$
+  select distinct relation from pg_locks where pid=pg_backend_pid() and granted
+    and mode='RowShareLock' and relation in ('public.voice_models'::regclass,'public.artist_authorizations'::regclass)
+$$,2);
+select pg_temp.reject('unregistered model path', $$insert into storage.objects(bucket_id,name,owner)
+  values ('artist-models',pg_temp.id('artist_a')::text || '/unknown',auth.uid())$$,'42501');
+select pg_temp.expect_ok('model upload', $$insert into storage.objects(bucket_id,name,owner)
+  values ('artist-models',pg_temp.id('artist_a')::text || '/test',auth.uid())$$);
+select pg_temp.expect_count('model visible', $$select 1 from storage.objects where bucket_id='artist-models'$$,1);
+
+select pg_temp.as_admin();
+set local role service_role;
+select pg_temp.reject('service cross-org', $$select pg_temp.add_model(pg_temp.id('auth_b'))$$);
+select pg_temp.expect_ok('service valid', $$select pg_temp.add_model(pg_temp.id('other_a'))$$);
+select pg_temp.reject('service reassignment', $$update public.voice_models set authorization_id=pg_temp.id('auth_b')$$);
+select pg_temp.reject('experiment mismatch', $$insert into public.restoration_experiments
+  (artist_id,created_by,name,current_recording_id,historical_recording_id,authorization_id,model_id)
+  values(pg_temp.id('artist_a'),pg_temp.id('owner_a'),'probe',gen_random_uuid(),gen_random_uuid(),pg_temp.id('other_a'),pg_temp.id('model'))$$);
+reset role;
+update public.artist_authorizations set status='revoked' where id=pg_temp.id('auth_a');
+select pg_temp.reject('privileged revoked write', $$select pg_temp.add_model(pg_temp.id('auth_a'))$$);
+select pg_temp.reject('revoked job update', $$update public.processing_jobs set status='processing' where model_id is not null$$);
+select pg_temp.as_user('owner_a');
+select pg_temp.reject('revoked use','select pg_temp.use_model()');
+select pg_temp.expect_count('revoked download', $$select 1 from storage.objects where bucket_id='artist-models'$$,0);
+select pg_temp.expect_count('history retained', $$select 1 from public.voice_models where id=pg_temp.id('model')$$,1);
+select pg_temp.as_admin();
+-- Expire after transaction start to catch stale transaction timestamps.
+update public.artist_authorizations set status='approved', expires_at=clock_timestamp() where id=pg_temp.id('auth_a');
+set local role service_role;
+select pg_temp.reject('service expired use','select pg_temp.use_model()');
+reset role;
+select pg_temp.as_user('owner_a');
+select pg_temp.reject('expired use','select pg_temp.use_model()');
+select pg_temp.reject('expired approval', $$update public.voice_models set status='active' where id=pg_temp.id('model')$$);
+select pg_temp.expect_count('expired download', $$select 1 from storage.objects where bucket_id='artist-models'$$,0);
+select pg_temp.as_admin();
+
+select 'security suite complete' as result;
 rollback;

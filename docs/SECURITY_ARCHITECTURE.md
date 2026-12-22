@@ -49,3 +49,11 @@ Normal users should never receive downloadable model weights. The web app reques
 
 ## Milestone 1 safety rule
 Real artist material remains disabled until authentication, MFA, database RLS, private storage, signed URLs, and audit controls are configured and verified in the deployment environment.
+
+## Model integrity after migration 0007
+
+A model version permanently binds an artist, authorization and unique artist-prefixed object path. The composite foreign key prevents cross-artist consent. Triggers prevent moving the artist between organizations, moving the grant or rebinding the model. Register metadata before uploading. A replacement grant requires a new version and path.
+
+Model writes and model-backed jobs and experiments lock the relevant rows FOR SHARE and check approval and wall-clock validity after waiting. Revocation can proceed after the transaction ends. Job transitions recheck the exact grant. Experiments require matching restoration consent. Authenticated model writers need organization membership, the existing artist role and AAL2. Storage policies check the exact path and grant, with approved or active status required for download. Revocation preserves metadata and audit history.
+
+The API must continue checking the specific requested operation in authz.py. Jobs have no operation column. Never use service credentials for user downloads, as privileged reads bypass RLS. Revalidate at execution and delivery. Database checks cannot recall issued URLs or bytes already fetched. Keep signed URLs short-lived and test real expiry before release.

@@ -15,16 +15,18 @@ This document prepares a separate development environment for Evolve AI Vocal wi
 At the time of this write-up:
 
 - Branch: `milestone-3-1-security-hardening`
-- Commit: `54a68a3`
-- Working tree: clean
-- Remote push status: not yet pushed to origin; waiting for product-owner approval before proceeding with infrastructure setup
-- Deployment isolation: the repo does not indicate a production deployment connection for this branch; the Render config sets `autoDeploy: false`, and the production deployment remains a separate environment
+- Commit: `87c2636821e3d7da204106a38832f3d5f3a5c644`
+- Tracked files were clean at preflight. Keep local supabase/.temp files out of Git.
 
 ## Target environment names
 
-- Supabase project: `evolve-ai-vocal-dev`
+[Supabase voice-app-dev](https://supabase.com/dashboard/project/cvnqdwunhibzbzutnryo) uses reference `cvnqdwunhibzbzutnryo` and URL https://cvnqdwunhibzbzutnryo.supabase.co. [Netlify voice-app-dev](https://app.netlify.com/projects/voice-app-dev/overview) already exists. Verify its published origin before configuring redirects or CORS.
+
+See [validation results](MILESTONE_3_1B_VALIDATION.md) before proceeding. Render requires separate approval.
+
+- Supabase project: `voice-app-dev`
 - Render service: `evolve-ai-vocal-audio-api-dev`
-- Netlify project: `evolve-ai-vocal-dev`
+- Netlify project: `voice-app-dev`
 
 ## 1) GitHub repository preparation
 
@@ -42,7 +44,7 @@ At the time of this write-up:
 
 ## 2) Supabase development project
 
-Create a new Supabase project named `evolve-ai-vocal-dev` in the Supabase dashboard.
+Use only the approved development reference above. Stop if the linked reference differs.
 
 ### Required setup checklist
 
@@ -57,7 +59,7 @@ Create a new Supabase project named `evolve-ai-vocal-dev` in the Supabase dashbo
 
 ### Step-by-step
 
-1. Log into Supabase and create a new project named `evolve-ai-vocal-dev`.
+1. Open the existing development project.
 2. Copy the project URL and anon key into a local secret manager or `.env.local` file for the development environment only.
 3. In Supabase Auth, set:
    - Email provider: enabled
@@ -65,12 +67,15 @@ Create a new Supabase project named `evolve-ai-vocal-dev` in the Supabase dashbo
    - Public sign-ups: disabled
    - User invites: required for organization and artist access
 4. In Auth > Providers > Email, configure password sign-in.
-5. In Auth > Settings, enable TOTP MFA for admin users.
-6. In Supabase SQL editor, verify the database is empty before applying migrations.
+5. In Authentication > Multi-Factor Authentication, enable both enrollment and verification for the authenticator app (TOTP). Save and confirm both settings.
+   - In Authentication > Sign In / Providers, turn off **Allow new users to sign up**, keep **Confirm email** on and keep Email enabled. Save, reload and verify the switches.
+   - In Authentication > URL Configuration, set Site URL to the exact verified HTTPS origin of voice-app-dev on Netlify. Until a dev frontend is available, use the running local dev origin (for example http://127.0.0.1:5173). Allow only the exact development return URLs used for login and invitations, including the root URL with trailing slash. Avoid wildcard previews and production URLs. Confirm the invitation returns to the intended application before onboarding anyone.
+   - See Supabase [Auth settings](https://supabase.com/docs/guides/auth/general-configuration), [TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) and [redirects](https://supabase.com/docs/guides/auth/redirect-urls).
+6. Verify linked migration history. Versions 0001 through 0007 are already applied.
 
 ### Migration order
 
-Apply migrations in this order:
+Applied order for reference
 
 1. `0001_secure_foundation.sql`
 2. `0002_auth_storage_and_writes.sql`
@@ -78,6 +83,7 @@ Apply migrations in this order:
 4. `0004_policy_hardening.sql`
 5. `0005_restoration_experiments.sql`
 6. `0006_security_hardening.sql`
+7. `0007_model_authorization_integrity.sql`
 
 Important dependency note:
 
@@ -91,15 +97,18 @@ The security migration intentionally requires a row in `public.platform_admins` 
 
 Required sequence:
 
-1. Create an initial authenticated user in Supabase Auth for the platform owner.
-2. Confirm the user email and enable MFA.
+1. After explicit owner approval, invite the initial user in Supabase Auth for the platform owner.
+2. Use Authentication > Users > Add user > Send invitation. Have the approved owner follow the email link and open `/security-setup`, select **Enroll authenticator**, scan the QR privately, enter the current code and select **Verify MFA**. Verify the confirmed account UUID and verified TOTP factor before bootstrap.
 3. In the Supabase SQL editor, insert the first row into `public.platform_admins`:
 
 ```sql
 insert into public.platform_admins (user_id)
 select id
 from auth.users
-where email = 'your-platform-admin@example.com';
+where id = '<approved-owner-uuid>'::uuid and email_confirmed_at is not null
+  and exists (select 1 from auth.mfa_factors f where f.user_id = auth.users.id
+              and f.factor_type = 'totp' and f.status = 'verified')
+on conflict do nothing;
 ```
 
 4. The user must have an MFA session (AAL2) before calling `public.create_organization(...)`.
@@ -107,7 +116,7 @@ where email = 'your-platform-admin@example.com';
 
 ### Invitation-based access
 
-The hardened flow uses invitations rather than open self-registration.
+After bootstrap, create the development organization and enroll a synthetic artist from an AAL2 session. As its platform owner, call `create_invitation(target_org, invite_email, invite_role, target_artist)` with the dev organization UUID, controlled test address, least-privilege role and matching artist UUID. Use viewer for read tests, audio_engineer for recordings and model_engineer for model management. Never invite platform_owner. Use Authentication > Users > Add user > Send invitation separately for Auth access. The app calls `accept_invitations()` on sign-in. Verify both membership tables and cross-artist denial. Revoke pending invitations and remove disposable access after testing.
 
 Required configuration:
 
@@ -176,9 +185,9 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-all
 Do not commit actual values. Use Render secret settings.
 
 - `APP_ENV=development`
-- `SUPABASE_URL=https://<dev-project>.supabase.co`
+- `SUPABASE_URL=https://cvnqdwunhibzbzutnryo.supabase.co`
 - `SUPABASE_ANON_KEY=<dev-anon-key>`
-- `ALLOWED_ORIGINS=https://evolve-ai-vocal-dev.netlify.app`
+- `ALLOWED_ORIGINS=<verified-dev-netlify-origin>`
 - `ENABLE_POC_TEST_MODE=false`
 - `POC_TEST_USER_IDS=<comma-separated UUIDs for test users only>`
 - `MAX_UPLOAD_MB=50`
@@ -201,7 +210,7 @@ Do not commit actual values. Use Render secret settings.
 
 ## 4) Netlify development application
 
-Create a separate Netlify site: `evolve-ai-vocal-dev`.
+Use the existing voice-app-dev site.
 
 ### Site configuration
 
@@ -216,7 +225,7 @@ Create a separate Netlify site: `evolve-ai-vocal-dev`.
 
 Do not commit actual values. Use Netlify environment variables.
 
-- `VITE_SUPABASE_URL=https://<dev-project>.supabase.co`
+- `VITE_SUPABASE_URL=https://cvnqdwunhibzbzutnryo.supabase.co`
 - `VITE_SUPABASE_ANON_KEY=<dev-anon-key>`
 - `VITE_AUDIO_API_URL=https://<dev-render-service>.onrender.com`
 
@@ -272,15 +281,15 @@ Use this checklist in order:
 
 - [ ] Confirm the repo is clean and the milestone branch is correct.
 - [ ] Confirm the startup branch is not connected to production deployment automation.
-- [ ] Create the `evolve-ai-vocal-dev` Supabase project.
+- [x] Verify the existing voice-app-dev Supabase project.
 - [ ] Configure email authentication and disable public registration.
 - [ ] Enable TOTP MFA for the platform admin account.
-- [ ] Apply migrations `0001` through `0006` in order.
+- [x] Apply migrations `0001` through `0007` in order.
 - [ ] Insert the first row into `public.platform_admins` once the admin user exists.
 - [ ] Confirm the invitation flow is enabled and working.
 - [ ] Create the Render development API service.
 - [ ] Configure environment variables without exposing secrets.
-- [ ] Create the Netlify development site and attach the dev API URL.
+- [ ] Use the existing Netlify development site and attach the dev API URL.
 - [ ] Run the RLS hardening tests in a disposable/test environment.
 - [ ] Validate cross-artist isolation and MFA enforcement.
 - [ ] Validate a synthetic end-to-end processing flow.
