@@ -73,3 +73,9 @@ The restricted grant transaction locked platform_admins, repeated the eligibilit
 The UI correction uses the platform administrator RPC separately from tenant memberships. Root and organization administration require AAL2 for platform administrators. Roleless users see pending authorization. An invitation callback marks password setup pending for that user in browser storage, without storing callback tokens. The marker survives reload and clears after successful password setup; it does not apply to a different user or a returning user who completed setup.
 
 Regression results were 94 hosted rollback checks, 83 backend tests and 18 frontend tests passing. TypeScript and Vite passed. The backend reported a Starlette deprecation warning. Router tests rendered the app with simulated identities for platform administrator, organization owner, artist and pending access. The browser-storage marker test covers reload, a different user and completion. These tests did not inspect the owner's browser. Confirm the hosted root, Organizations and Security Setup after publishing the UI correction. Do not repeat the bootstrap.
+
+## UI deployment verification, 2026-12-22
+
+The UI revision `97f57b64cafda90201701dee23b6ab0b6715a237` passed both GitHub CI jobs and was published by Netlify to https://voice-app-dev.netlify.app from `milestone-3-1-security-hardening`. The development site returned the configured development-only Supabase CSP, and the published official logo matched the repository bytes.
+
+In the signed-in owner's browser, the AAL2 session displayed the Platform Administrator Dashboard, Organizations and Security Setup navigation, without artist navigation. Organizations displayed the creation control; no organization was created. Security Setup showed one verified factor and no invitation password form. Other role experiences were tested with simulated identities, not separate live accounts. No production, Render or Milestone 3.2 changes were made.
