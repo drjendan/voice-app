@@ -8,3 +8,15 @@ export function isInvitationCallback(hash: string) {
   const params = new URLSearchParams(hash.slice(1));
   return params.get("type") === "invite" && !!params.get("access_token");
 }
+
+const pendingPasswordKey = "invitation-password-user";
+type PasswordStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function invitationPasswordRequired(storage: PasswordStorage, userId: string, callback: boolean) {
+  if (callback) storage.setItem(pendingPasswordKey, userId);
+  return storage.getItem(pendingPasswordKey) === userId;
+}
+
+export function clearInvitationPassword(storage: PasswordStorage, userId: string) {
+  if (storage.getItem(pendingPasswordKey) === userId) storage.removeItem(pendingPasswordKey);
+}

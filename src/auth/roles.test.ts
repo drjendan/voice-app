@@ -1,4 +1,4 @@
-import { isInvitationCallback, sessionIsCurrent } from "./session";
+import { clearInvitationPassword, invitationPasswordRequired, isInvitationCallback, sessionIsCurrent } from "./session";
 import { describe, expect, it } from "vitest";
 import { experienceForRoles, accessFor, ROUTE_RULES } from "./roles";
 
@@ -67,4 +67,21 @@ it("detects only the invitation callback for initial password setup", () => {
   expect(isInvitationCallback("#access_token=fixture&type=recovery")).toBe(false);
   expect(isInvitationCallback("#type=invite")).toBe(false);
   expect(isInvitationCallback("")).toBe(false);
+});
+
+it("retains unfinished invitation setup across reloads only for the invited user", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+
+  expect(invitationPasswordRequired(storage, "invitee", true)).toBe(true);
+  expect(invitationPasswordRequired(storage, "other-user", false)).toBe(false);
+  expect(invitationPasswordRequired(storage, "invitee", false)).toBe(true);
+  clearInvitationPassword(storage, "other-user");
+  expect(invitationPasswordRequired(storage, "invitee", false)).toBe(true);
+  clearInvitationPassword(storage, "invitee");
+  expect(invitationPasswordRequired(storage, "invitee", false)).toBe(false);
 });

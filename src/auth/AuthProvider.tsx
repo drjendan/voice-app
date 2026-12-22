@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { invitationCallback, supabase } from "../lib/supabase";
 import { experienceForRoles, type Experience, type PlatformRole } from "./roles";
+import { clearInvitationPassword, invitationPasswordRequired } from "./session";
 
 type Aal = "aal1" | "aal2" | null;
 
@@ -31,9 +32,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [aal, setAal] = useState<Aal>(null);
-  const [needsPassword, setNeedsPassword] = useState(invitationCallback);
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const pendingInvitation = useRef(invitationCallback);
   const [platformAdmin, setPlatformAdmin] = useState(false);
   const [roles, setRoles] = useState<PlatformRole[]>([]);
+
+  const syncPasswordRequirement = (current: Session) => {
+    setNeedsPassword(invitationPasswordRequired(localStorage, current.user.id, pendingInvitation.current));
+    pendingInvitation.current = false;
+  };
 
   const refreshAal = async () => {
     if (!supabase) return setAal(null);
@@ -68,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(async ({ data }) => {
       setSession(data.session);
       if (data.session) {
+        syncPasswordRequirement(data.session);
         await Promise.all([refreshAal(), refreshRoles()]);
       }
       setLoading(false);
@@ -76,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       if (nextSession) {
+        syncPasswordRequirement(nextSession);
         void refreshAal();
         void refreshRoles();
       } else {
@@ -99,7 +108,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     roles,
     platformAdmin,
     needsPassword,
-    passwordSaved: () => setNeedsPassword(false),
+    passwordSaved: () => {
+      if (session?.user.id) clearInvitationPassword(localStorage, session.user.id);
+      setNeedsPassword(false);
+    },
     experience,
     refreshAal,
     refreshRoles,
