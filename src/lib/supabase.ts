@@ -2,6 +2,11 @@ import { createClient } from "@supabase/supabase-js";
 
 import { developmentProject } from "./environment";
 
+import { isInvitationCallback } from "../auth/session";
+
+// Read before the SDK consumes the redirect fragment.
+export const invitationCallback = isInvitationCallback(window.location.hash);
+
 const url = import.meta.env.VITE_SUPABASE_URL === developmentProject ? developmentProject : undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 

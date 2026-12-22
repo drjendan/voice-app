@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
+import { invitationCallback, supabase } from "../lib/supabase";
 import { experienceForRoles, type Experience, type PlatformRole } from "./roles";
 
 type Aal = "aal1" | "aal2" | null;
@@ -12,6 +12,8 @@ type AuthContextValue = {
   aal: Aal;
   roles: PlatformRole[];
   platformAdmin: boolean;
+  needsPassword: boolean;
+  passwordSaved: () => void;
   experience: Experience;
   refreshAal: () => Promise<void>;
   refreshRoles: () => Promise<void>;
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [aal, setAal] = useState<Aal>(null);
+  const [needsPassword, setNeedsPassword] = useState(invitationCallback);
   const [platformAdmin, setPlatformAdmin] = useState(false);
   const [roles, setRoles] = useState<PlatformRole[]>([]);
 
@@ -79,13 +82,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAal(null);
         setRoles([]);
         setPlatformAdmin(false);
+        setNeedsPassword(false);
       }
     });
 
     return () => subscription.subscription.unsubscribe();
   }, []);
 
-  const experience = experienceForRoles(roles);
+  const experience = experienceForRoles(roles, platformAdmin);
 
   const value = useMemo<AuthContextValue>(() => ({
     session,
@@ -94,12 +98,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     aal,
     roles,
     platformAdmin,
+    needsPassword,
+    passwordSaved: () => setNeedsPassword(false),
     experience,
     refreshAal,
     refreshRoles,
     hasAnyRole: (...allowed) => allowed.some(role => roles.includes(role)),
     signOut: async () => { if (supabase) await supabase.auth.signOut(); },
-  }), [session, loading, aal, roles, platformAdmin, experience]);
+  }), [session, loading, aal, roles, platformAdmin, needsPassword, experience]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

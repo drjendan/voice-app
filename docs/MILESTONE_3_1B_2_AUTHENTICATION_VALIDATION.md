@@ -55,3 +55,21 @@ Recheck consent at dispatch, during long jobs and before output release. Cancel 
 ## Validation and release decision
 
 94 hosted SQL assertions, 6 local concurrency cases, 83 backend tests and 10 frontend tests passed with zero failures. One Starlette deprecation warning. TypeScript and Vite build passed. Real Auth observations above are separate. Hold Render pending signup closure, allowlist review, Netlify setup, owner approval, browser onboarding and signed URL validation.
+
+## Development deployment checkpoint, 2026-12-22
+
+This checkpoint supersedes the earlier signup and missing-variable findings. Public signup and anonymous login were rejected, email confirmation was required, and a disposable identity reached AAL2. Both approved redirect roots worked and an unrelated destination fell back to development. Netlify build variables matched the development project and public client key.
+
+The three commits through c5cb978527a28fe01c4bc4f76ddd9b4e4d05820f were pushed to milestone-3-1-security-hardening. GitHub CI passed. Netlify published this exact revision to https://voice-app-dev.netlify.app. The protected site tracks a separate branch. Live HTTP checks confirmed the login, setup and organization routes, matching PNG bytes, dashboard content, development-only Supabase CSP and connectivity, empty audio endpoint and absence of processing routes. Visual and signed-in owner checks remain pending.
+
+Supabase accepted one invitation for the approved owner. Email confirmation was pending at send time. No administrator grant was made. Verify the identity and current AAL2 session before executing the audited grant. Keep Render on hold.
+
+## Owner bootstrap, 2026-12-22
+
+Supersedes the invitation checkpoint. One invited identity matched the privately approved address. The server confirmed email verification, a verified TOTP factor and an unexpired AAL2 session linked to that factor with a non-revoked refresh token. No previous platform administrator or bootstrap event existed.
+
+The restricted grant transaction locked platform_admins, repeated the eligibility checks and inserted one administrator and one platform_admin.bootstrap success event (199, 22:46:08 UTC). Independent read-back matched the event resource to the owner. A rollback test using simulated AAL2 claims for the verified UUID exercised is_platform_admin, create_organization, owner membership and organization.created. Final counts were one user, one platform administrator, one bootstrap event and zero organizations.
+
+The UI correction uses the platform administrator RPC separately from tenant memberships. Root and organization administration require AAL2 for platform administrators. Roleless users see pending authorization. The password form is limited to the invitation callback and clears after success. A returning password session does not trigger it.
+
+Regression results were 94 hosted rollback checks, 83 backend tests and 17 frontend tests passing. TypeScript and Vite passed. The backend reported a Starlette deprecation warning. Router tests rendered the app with simulated identities for platform administrator, organization owner, artist and pending access. These tests did not inspect the owner's browser. Confirm the hosted root, Organizations and Security Setup after publishing the UI correction. Do not repeat the bootstrap.

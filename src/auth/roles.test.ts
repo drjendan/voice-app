@@ -1,6 +1,6 @@
-import { sessionIsCurrent } from "./session";
+import { isInvitationCallback, sessionIsCurrent } from "./session";
 import { describe, expect, it } from "vitest";
-import { accessFor, ROUTE_RULES } from "./roles";
+import { experienceForRoles, accessFor, ROUTE_RULES } from "./roles";
 
 describe("accessFor", () => {
   it("denies users without any role", () => {
@@ -46,4 +46,25 @@ it("fails closed for missing and expired sessions at the expiry boundary", () =>
   expect(sessionIsCurrent(1, 1000)).toBe(false);
   expect(sessionIsCurrent(1, 1001)).toBe(false);
   expect(sessionIsCurrent(2, 1000)).toBe(true);
+});
+
+it("distinguishes platform administration from tenant roles and pending access", () => {
+  expect(experienceForRoles([], true)).toBe("platform_admin");
+  expect(experienceForRoles(["platform_owner"])).toBe("organization_owner");
+  expect(experienceForRoles([])).toBe("pending");
+  expect(experienceForRoles(["artist_owner"])).toBe("artist");
+  expect(experienceForRoles(["viewer"])).toBe("viewer");
+});
+
+it("guards the administrator dashboard and organization controls with MFA", () => {
+  expect(accessFor("/", [], "aal2", true)).toBe("allowed");
+  expect(accessFor("/", ["viewer"], "aal1", true)).toBe("needs_mfa");
+  expect(accessFor("/organizations", ["artist_owner"], "aal2")).toBe("needs_role");
+});
+
+it("detects only the invitation callback for initial password setup", () => {
+  expect(isInvitationCallback("#access_token=fixture&type=invite")).toBe(true);
+  expect(isInvitationCallback("#access_token=fixture&type=recovery")).toBe(false);
+  expect(isInvitationCallback("#type=invite")).toBe(false);
+  expect(isInvitationCallback("")).toBe(false);
 });

@@ -21,6 +21,32 @@ type RecentActivity = {
 };
 
 export function DashboardPage() {
+  const { platformAdmin, aal, roles } = useAuth();
+  if (!platformAdmin) return <WorkspaceDashboard />;
+  if (aal !== "aal2") return <Link to="/security-setup">Verify MFA</Link>;
+  return (
+    <div className="stack">
+      <div className="hero-card">
+        <div>
+          <span className="eyebrow">Platform administration</span>
+          <h2>Platform Administrator Dashboard</h2>
+          <p>Manage organizations and review your account security. Artist access requires a separate membership.</p>
+        </div>
+        <div className="hero-icon"><ShieldCheck size={46} /></div>
+      </div>
+      <section className="panel">
+        <h3>Administration</h3>
+        <div className="quick-actions">
+          <Link className="primary-button link-button" to="/organizations">Manage organizations</Link>
+          <Link className="secondary-button link-button" to="/security-setup">Security Setup</Link>
+          {roles.includes("platform_owner") && <Link className="secondary-button link-button" to="/artist-enrollment">Enroll artist</Link>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function WorkspaceDashboard() {
   const { experience } = useAuth();
   const [metrics, setMetrics] = useState<DashboardMetrics>({
     artists: 0,

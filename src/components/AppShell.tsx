@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {visibleNav.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => isActive ? "nav-item active" : "nav-item"}>
               <Icon size={18} />
-              <span>{label}</span>
+              <span>{to === "/" && platformAdmin ? "Admin Dashboard" : label}</span>
             </NavLink>
           ))}
         </nav>
@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div>
             <h1>Evolve AI Vocal</h1>
-            <p>{experienceLabel(experience as Experience)} • Authorized vocal preservation, restoration, and live performance.</p>
+            <p>{experienceLabel(experience)}</p>
           </div>
           <div className="header-actions">
             {isDevelopment && <div className="environment-pill environment-pill-dev">Development environment</div>}

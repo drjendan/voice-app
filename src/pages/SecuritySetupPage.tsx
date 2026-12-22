@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
 
 export function SecuritySetupPage() {
-  const { aal, refreshAal } = useAuth();
+  const { aal, refreshAal, refreshRoles, experience, needsPassword, passwordSaved } = useAuth();
   const [password, setPassword] = useState("");
   const [factorId, setFactorId] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -39,22 +40,30 @@ export function SecuritySetupPage() {
     if (result.error) return setMessage(result.error.message);
     setMessage("MFA verified successfully.");
     setQr(null); setFactorId(null); setCode("");
-    await loadFactors(); await refreshAal();
+    await Promise.all([loadFactors(), refreshAal(), refreshRoles()]);
   }
 
   return (
     <div className="stack">
       <div className="page-heading"><div><span className="eyebrow">Account protection</span><h2>Security Setup</h2><p>Privileged users should use TOTP multi-factor authentication before handling artist assets.</p></div></div>
-      <form className="panel stack" onSubmit={async event => {
+      {experience === "pending" && !needsPassword && <section className="panel">
+        <h3>Pending authorization</h3>
+        <p>Your account has no assigned role yet. You can complete MFA while you wait.</p>
+        <button className="secondary-button" onClick={() => void refreshRoles()}>Check access</button>
+      </section>}
+      {experience === "platform_admin" && aal === "aal2" &&
+        <Link className="primary-button" to="/">Open administrator dashboard</Link>}
+      {needsPassword && <form className="panel stack" onSubmit={async event => {
         event.preventDefault();
         if (!supabase) return;
         const { error } = await supabase.auth.updateUser({ password });
+        if (!error) passwordSaved();
         setPassword("");
         setMessage(error ? error.message : "Password saved.");
       }}>
         <label>Set a password for your invitation<input type="password" required minLength={12} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
         <button className="primary-button" type="submit">Save password</button>
-      </form>
+      </form>}
       <section className="panel">
         <div className="panel-heading"><h3>Multi-factor authentication</h3><span className={"status-pill " + (aal==="aal2" ? "status-secure":"status-progress")}>{aal==="aal2" ? "AAL2 active":"AAL1 session"}</span></div>
         <p className="muted">Verified authenticator factors: {factors}</p>
