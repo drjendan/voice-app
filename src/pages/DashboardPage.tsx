@@ -23,7 +23,7 @@ type RecentActivity = {
 export function DashboardPage() {
   const { platformAdmin, aal, roles } = useAuth();
   if (!platformAdmin) return <WorkspaceDashboard />;
-  if (aal !== "aal2") return <Link to="/security-setup">Verify MFA</Link>;
+  if (aal !== "aal2") return <Link to="/login">Verify MFA</Link>;
   return (
     <div className="stack">
       <div className="hero-card">
@@ -38,7 +38,7 @@ export function DashboardPage() {
         <h3>Administration</h3>
         <div className="quick-actions">
           <Link className="primary-button link-button" to="/organizations">Manage organizations</Link>
-          <Link className="secondary-button link-button" to="/security-setup">Security Setup</Link>
+          <Link className="secondary-button link-button" to="/account/security">Account Settings</Link>
           {roles.includes("platform_owner") && <Link className="secondary-button link-button" to="/artist-enrollment">Enroll artist</Link>}
         </div>
       </section>

@@ -1,6 +1,42 @@
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { PilotReviewPage } from "./PilotReviewPage";
+import { ArtistStudio } from "./ArtistStudio";
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { audioApiFetch, API_URL } from "../lib/audioApi";
 import { AudioLines, Download, FlaskConical, History, RotateCcw, WandSparkles } from "lucide-react";
+
+function Compare({ original, restored }: { original: string; restored: string }) {
+  const player = useRef<HTMLAudioElement>(null);
+  const [output, setOutput] = useState(false);
+  const [rating, setRating] = useState("");
+  const position = useRef<{ time: number; resume: boolean } | null>(null);
+  function switchTrack(next: boolean) {
+    const audio = player.current;
+    if (!audio || next === output) return;
+    position.current ??= { time: audio.currentTime, resume: !audio.paused };
+    audio.pause();
+    setOutput(next);
+  }
+  return <section className="panel">
+    <h3>Compare at the same position</h3>
+    <button aria-pressed={!output} onClick={() => switchTrack(false)}>A · Original</button>
+    <button aria-pressed={output} onClick={() => switchTrack(true)}>B · Restored DSP</button>
+    <audio ref={player} className="audio-player" controls preload="auto"
+      src={output ? restored : original} onLoadedMetadata={event => {
+        const saved = position.current;
+        if (!saved) return;
+        position.current = null;
+        const audio = event.currentTarget;
+        audio.currentTime = Math.min(saved.time, audio.duration);
+        if (saved.resume && saved.time < audio.duration) void audio.play().catch(() => {});
+      }}/>
+    <label>Which sounds more natural? (session only)
+      <select value={rating} onChange={event => setRating(event.target.value)}>
+        <option value="">Listen first</option><option>Original</option><option>Restored</option><option>No difference</option>
+      </select>
+    </label>
+    <a className="secondary-button download-link" href={restored} download="evolve-restored-poc.wav"><Download size={17}/> Export test result</a>
+  </section>;
+}
 
 type Analysis = {
   duration_seconds: number;
@@ -20,6 +56,20 @@ type Analysis = {
 
 
 export function RestorationStudioPage() {
+  const [artist, switchMode] = useState(true);
+  if(import.meta.env.VITE_SECURITY_PHASE==="pilot") return <PilotReviewPage/>;
+  if(import.meta.env.VITE_SECURITY_PHASE==="reserve") return <p>Processing is paused during recovery verification.</p>;
+  if (!import.meta.env.DEV) return <TestStudio/>;
+  return <div className="stack">
+    <div className="button-row">
+      <button className="secondary-button" aria-pressed={artist} onClick={()=>switchMode(true)}>Artist workflow</button>
+      <button className="secondary-button" aria-pressed={!artist} onClick={()=>switchMode(false)}>DSP sandbox</button>
+    </div>
+    {artist ? <ArtistStudio/> : <TestStudio/>}
+  </div>;
+}
+
+function TestStudio() {
   const [file, setFile] = useState<File | null>(null);
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [originalUrl, setOriginalUrl] = useState("");
@@ -189,21 +239,11 @@ export function RestorationStudioPage() {
         </div>}
       </section>
 
-      <div className="studio-grid">
-        <section className="panel">
-          <div className="panel-heading"><h3>Original Vocal</h3><span className="status-pill">Input</span></div>
-          {originalUrl ? <audio className="audio-player" controls src={originalUrl} /> : <div className="wave-placeholder">Select a test WAV file</div>}
-        </section>
-        <section className="panel">
-          <div className="panel-heading"><h3>Restored Vocal</h3><span className="status-pill status-secure">Output</span></div>
-          {restoredUrl ? (
-            <>
-              <audio className="audio-player" controls src={restoredUrl} />
-              <a className="secondary-button download-link" href={restoredUrl} download="evolve-restored-poc.wav"><Download size={17}/> Export test result</a>
-            </>
-          ) : <div className="wave-placeholder">Processed output appears here</div>}
-        </section>
-      </div>
+      {originalUrl && restoredUrl ?
+        <Compare key={restoredUrl} original={originalUrl} restored={restoredUrl}/> :
+        <section className="panel"><h3>Original Vocal</h3>
+          {originalUrl ? <audio className="audio-player" controls src={originalUrl}/> : <div className="wave-placeholder">Select a test WAV file</div>}
+        </section>}
 
       {analysis && (
         <section className="panel">

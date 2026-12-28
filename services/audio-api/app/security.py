@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections import defaultdict, deque
 from functools import lru_cache
@@ -112,6 +113,8 @@ def poc_user(
     """Authenticated, MFA-verified, allow-listed test user in a non-production environment."""
     settings = get_settings()
     require_mfa(user)
+    if str(user.id) in os.getenv("PILOT_TEST_USER_IDS","").split(","):
+        raise HTTPException(403,"Pilot identities must use assigned jobs")
     allowlist = settings.poc_test_user_ids
     # An empty allow-list is only tolerated on a developer machine.
     if str(user.id) not in allowlist and not (settings.app_env == "development" and not allowlist):

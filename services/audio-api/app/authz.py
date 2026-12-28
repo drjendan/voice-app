@@ -4,7 +4,7 @@ import logging
 from typing import Literal
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, UUID4
+from pydantic import BaseModel, UUID4, Field, ConfigDict
 
 from . import supabase_client as db
 from .security import AuthenticatedUser, enforce_user_rate_limit, require_mfa
@@ -18,6 +18,9 @@ PROCESSING_ROLES = {"artist_owner", "artist_manager", "audio_engineer", "model_e
 
 
 class RestorationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    strength: int = Field(55, ge=0, le=100, strict=True)
     artist_id: UUID4
     authorization_id: UUID4
     model_id: UUID4

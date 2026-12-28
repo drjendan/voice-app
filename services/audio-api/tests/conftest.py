@@ -85,6 +85,10 @@ class FakeSupabase:
 
     def rpc(self, function: str, token: str, payload: dict) -> object:
         self.rpc_calls.append((function, payload))
+        if function=="pilot_media_allowed":
+            return (self._user(token),payload["target_artist"],payload["target_authorization"],
+                    payload["target_model"],payload["target_current"],payload["target_history"],
+                    payload["target_action"]) in getattr(self,"assignments",set())
         assert function == "authorization_is_active"
         visible = self._visible_artists(self._user(token))
         if payload["target_artist"] not in visible:

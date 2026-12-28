@@ -26,11 +26,10 @@ def post(client, user, body, aal="aal2"):
     return client.post("/v1/restoration/jobs", json=body, headers=token_for(user, aal))
 
 
-def test_approved_request_passes_gate(client, fake_db):
+def test_valid_metadata_still_requires_assignment(client, fake_db):
     response = post(client, USER_OWNER_A, payload())
-    # 501 = every security check passed; the processing engine itself does not exist yet.
-    assert response.status_code == 501
-    assert "not implemented" in response.json()["detail"]
+    assert response.status_code == 403
+    assert "assigned pilot package" in response.json()["detail"]
     assert fake_db.rpc_calls[0][0] == "authorization_is_active"
 
 

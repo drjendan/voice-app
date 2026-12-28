@@ -30,14 +30,18 @@ export function experienceLabel(experience: Experience): string {
 }
 
 const ALL_ROLES: PlatformRole[] = ["platform_owner","artist_owner","artist_manager","audio_engineer","model_engineer","viewer"];
+export function isPlatformRole(role: unknown): role is PlatformRole {
+  return ALL_ROLES.some(known => known === role);
+}
+
 const WORKING_ROLES: PlatformRole[] = ["platform_owner","artist_owner","artist_manager","audio_engineer","model_engineer"];
 
 export type RouteRule = { roles: PlatformRole[]; mfa: boolean };
 
 // UI gating only. The database (RLS) and the audio API remain the authoritative enforcement points.
 export const ROUTE_RULES: Record<string, RouteRule> = {
-  "/": { roles: ALL_ROLES, mfa: false },
-  "/security-setup": { roles: ALL_ROLES, mfa: false },
+  "/": { roles: ALL_ROLES, mfa: true },
+  "/account/security": { roles: ALL_ROLES, mfa: true },
   "/organizations": { roles: ["platform_owner"], mfa: true },
   "/artist-enrollment": { roles: ["platform_owner"], mfa: true },
   "/artists": { roles: WORKING_ROLES, mfa: true },
@@ -46,6 +50,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   "/voice-library": { roles: ALL_ROLES, mfa: true },
   "/voice-profiles": { roles: ALL_ROLES, mfa: true },
   "/restoration-experiments": { roles: WORKING_ROLES, mfa: true },
+  "/pilot-review": { roles: ALL_ROLES, mfa: true },
   "/restoration-studio": { roles: WORKING_ROLES, mfa: true },
   "/live-performance": { roles: WORKING_ROLES, mfa: true },
   "/security-audit": { roles: ["platform_owner","artist_owner","artist_manager"], mfa: true },
@@ -54,9 +59,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
 export type AccessDecision = "allowed" | "needs_role" | "needs_mfa";
 
 export function accessFor(path: string, roles: PlatformRole[], aal: "aal1" | "aal2" | null, platformAdmin = false): AccessDecision {
-  // ProtectedRoute requires a session. First-time invitees have no memberships yet.
-  if (path === "/security-setup") return "allowed";
-  if ((path === "/" || path === "/organizations") && platformAdmin) return aal === "aal2" ? "allowed" : "needs_mfa";
+  if ((path === "/" || path === "/organizations" || path === "/account/security") && platformAdmin) return aal === "aal2" ? "allowed" : "needs_mfa";
   const rule = ROUTE_RULES[path];
   if (!rule) return "needs_role";
   if (!rule.roles.some(role => roles.includes(role))) return "needs_role";

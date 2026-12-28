@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Evolve AI Vocal · Listening room</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#071426;color:#f2f8ff;font:16px/1.55 system-ui}
+main{width:min(850px,92%);margin:6vh auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
+header img{max-height:70px;max-width:200px}
+small{font-size:.75rem;letter-spacing:.14em;color:#66e8d3;font-weight:650}
+h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;letter-spacing:-.04em;margin-bottom:0}
+p{color:#b9cde4;max-width:70ch}
+section{padding:clamp(16px,4vw,30px);background:#10243e;border:1px solid #234564;border-radius:18px;margin:24px 0}
+h2{margin:0 0 16px;font-size:1.3rem}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:8px}
+button{background:#0b1b33;color:#deedff;border:1px solid #39608c;border-radius:10px;padding:14px 6px;font:inherit;font-weight:600;cursor:pointer}
+button span{display:block;font-size:.78rem;font-weight:400}
+button[aria-pressed=true]{background:#68ead6;color:#07213a;border-color:transparent}
+button:focus-visible{outline:3px solid white;outline-offset:2px}
+audio{width:100%;margin:22px 0 0}
+</style>
+<main>
+<header>LOGO_SLOT<small>LOCAL LAB / SYNTHETIC ONLY</small></header>
+<h1>Listening room</h1>
+<p>Play a loop, then switch versions to compare the same passage. Listen for residual hiss, changes in brightness and loss of harmonics. Levels are unadjusted.</p>
+SECTIONS_SLOT
+<p>Higher signal-to-noise ratio (dB) means a closer waveform match to the clean target. The original is the center channel estimate. The learned filter uses linear regression on separate synthetic takes. These tests measure denoising only.</p>
+</main>
+<script>
+const players = document.querySelectorAll("audio");
+for(const player of players){
+  player.onplay=()=>players.forEach(other=>{if(other!==player) other.pause()});
+  const buttons=player.closest("section").querySelectorAll("button");
+  for(const button of buttons) button.onclick=()=>{
+    const time=player.currentTime, playing=!player.paused;
+    buttons.forEach(other=>other.setAttribute("aria-pressed",String(other===button)));
+    player.src=button.dataset.path;
+    player.currentTime=time;
+    if(playing) player.play().catch(()=>{});
+  };
+}
+</script>
+</html>

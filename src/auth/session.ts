@@ -4,7 +4,8 @@ export function sessionIsCurrent(expiresAt: number | undefined, now = Date.now()
 }
 
 // An invitation callback is a display hint only. Never persist callback tokens.
-export function isInvitationCallback(hash: string) {
+export function isInvitationCallback(hash: string, destination: string) {
+  if (destination !== "https://voice-app-dev.netlify.app/login") return false;
   const params = new URLSearchParams(hash.slice(1));
   return params.get("type") === "invite" && !!params.get("access_token");
 }

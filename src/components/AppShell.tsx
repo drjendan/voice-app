@@ -14,15 +14,16 @@ const navItems = [
   { to: "/voice-library", label: "Voice Library", icon: AudioLines },
   { to: "/voice-profiles", label: "Voice Model Management", icon: Sparkles },
   { to: "/restoration-experiments", label: "Experiments", icon: Beaker },
+  ...((import.meta.env.DEV || import.meta.env.VITE_SECURITY_PHASE==="pilot") ? [{ to: "/pilot-review", label: "Pilot Review", icon: UserCheck }] : []),
   { to: "/restoration-studio", label: "Restoration Studio", icon: Activity },
   { to: "/live-performance", label: "Live Performance", icon: Mic2 },
-  { to: "/security-setup", label: "Security Setup", icon: KeyRound },
+  { to: "/account/security", label: "Account Settings", icon: KeyRound },
   { to: "/security-audit", label: "Security & Audit", icon: ShieldCheck },
 ] as const;
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, aal, roles, signOut, experience, platformAdmin } = useAuth();
   const visibleNav = navItems.filter(item => accessFor(item.to, roles, aal, platformAdmin) !== "needs_role");
-  const isDevelopment = import.meta.env.DEV;
+  const isDevelopment = (import.meta.env.DEV || import.meta.env.VITE_SECURITY_PHASE==="pilot");
 
   return (
     <div className="app-shell">

@@ -1,0 +1,9 @@
+.security-settings { width: min(100%, 760px); overflow-wrap: anywhere; }
+.security-settings form { display: grid; gap: 16px; max-width: 430px; }
+.security-settings label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.security-settings p, .security-settings li { color: #445571; line-height: 1.55; font-size: 14px; }
+.security-settings input, .security-settings select { background: white; border: 1px solid #8495ad; border-radius: 8px; padding: 11px; min-width: 0; font-size: 16px; }
+.security-settings :focus-visible { outline: 3px solid #147395; outline-offset: 3px; }
+.security-settings button { min-height: 44px; }
+.security-settings [role=alert] { color: #991b1b; }
+.security-settings .button-row { flex-wrap: wrap; justify-content: start; }

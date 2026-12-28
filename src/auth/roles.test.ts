@@ -12,8 +12,8 @@ describe("accessFor", () => {
     expect(accessFor("/restoration-studio", ["audio_engineer"], "aal2")).toBe("allowed");
   });
 
-  it("does not require MFA for the MFA setup page", () => {
-    expect(accessFor("/security-setup", ["viewer"], "aal1")).toBe("allowed");
+  it("requires MFA for account security", () => {
+    expect(accessFor("/account/security", ["viewer"], "aal1")).toBe("needs_mfa");
   });
 
   it("restricts organization admin pages to platform owners", () => {
@@ -34,7 +34,7 @@ describe("accessFor", () => {
 });
 
 it("allows onboarding without granting tenant access", () => {
-  expect(accessFor("/security-setup", [], "aal1")).toBe("allowed");
+  expect(accessFor("/account/security", [], "aal1")).toBe("needs_role");
   expect(accessFor("/organizations", [], "aal2")).toBe("needs_role");
   expect(accessFor("/organizations", [], "aal1", true)).toBe("needs_mfa");
   expect(accessFor("/organizations", [], "aal2", true)).toBe("allowed");
@@ -63,10 +63,11 @@ it("guards the administrator dashboard and organization controls with MFA", () =
 });
 
 it("detects only the invitation callback for initial password setup", () => {
-  expect(isInvitationCallback("#access_token=fixture&type=invite")).toBe(true);
-  expect(isInvitationCallback("#access_token=fixture&type=recovery")).toBe(false);
-  expect(isInvitationCallback("#type=invite")).toBe(false);
-  expect(isInvitationCallback("")).toBe(false);
+  expect(isInvitationCallback("#access_token=fixture&type=invite", "https://voice-app-dev.netlify.app/login")).toBe(true);
+  expect(isInvitationCallback("#access_token=fixture&type=recovery", "https://voice-app-dev.netlify.app/login")).toBe(false);
+  expect(isInvitationCallback("#type=invite", "https://voice-app-dev.netlify.app/login")).toBe(false);
+  expect(isInvitationCallback("#access_token=fixture&type=invite", "https://voice-app-dev.netlify.app/")).toBe(false);
+  expect(isInvitationCallback("", "https://voice-app-dev.netlify.app/login")).toBe(false);
 });
 
 it("retains unfinished invitation setup across reloads only for the invited user", () => {
@@ -84,4 +85,11 @@ it("retains unfinished invitation setup across reloads only for the invited user
   expect(invitationPasswordRequired(storage, "invitee", false)).toBe(true);
   clearInvitationPassword(storage, "invitee");
   expect(invitationPasswordRequired(storage, "invitee", false)).toBe(false);
+});
+
+
+it("keeps assigned review distinct from general processing",()=>{
+  expect(accessFor("/pilot-review",["viewer"],"aal2")).toBe("allowed");
+  expect(accessFor("/pilot-review",["viewer"],"aal1")).toBe("needs_mfa");
+  expect(accessFor("/restoration-studio",["viewer"],"aal2")).toBe("needs_role");
 });

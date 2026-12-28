@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 
 import { developmentApi } from "./environment";
 
-export const API_URL = import.meta.env.DEV ? developmentApi(import.meta.env.VITE_AUDIO_API_URL) : "";
+export const API_URL = developmentApi(import.meta.env.VITE_AUDIO_API_URL);
 
 const FALLBACK_MESSAGES: Record<number, string> = {
   401: "Your session has expired. Please sign in again.",

@@ -1,125 +1,114 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Session, User } from "@supabase/supabase-js";
-import { invitationCallback, supabase } from "../lib/supabase";
-import { experienceForRoles, type Experience, type PlatformRole } from "./roles";
-import { clearInvitationPassword, invitationPasswordRequired } from "./session";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { invitationCallback, permissionClient, supabase } from "../lib/supabase";
+import { experienceForRoles, type PlatformRole } from "./roles";
+import { clearInvitationPassword, invitationPasswordRequired, sessionIsCurrent } from "./session";
+import { accessCoordinator, locked, resolveAccess } from "./access";
 
-type Aal = "aal1" | "aal2" | null;
-
-type AuthContextValue = {
-  session: Session | null;
-  user: User | null;
-  loading: boolean;
-  aal: Aal;
-  roles: PlatformRole[];
-  platformAdmin: boolean;
-  needsPassword: boolean;
-  passwordSaved: () => void;
-  experience: Experience;
-  refreshAal: () => Promise<void>;
-  refreshRoles: () => Promise<void>;
-  hasAnyRole: (...allowed: PlatformRole[]) => boolean;
-  signOut: () => Promise<void>;
-};
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-function normalizeAal(value: string | null | undefined): Aal {
-  return value === "aal2" ? "aal2" : value === "aal1" ? "aal1" : null;
-}
-
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [aal, setAal] = useState<Aal>(null);
-  const [needsPassword, setNeedsPassword] = useState(false);
+function useAccessState() {
+  const [passwordChange, setPasswordChange] = useState<"complete" | "warning" | null>(null);
+  const [access, setAccess] = useState(() => locked("checking"));
+  const setupToken = useRef<string>();
+  const signedOut = useRef(false);
+  const [controller] = useState(() => accessCoordinator(snapshot => {
+    signedOut.current = snapshot.stage === "signed-out";
+    setupToken.current = snapshot.stage === "mfa" || snapshot.stage === "password"
+      ? snapshot.session?.access_token : undefined;
+    setAccess(snapshot);
+  }));
   const pendingInvitation = useRef(invitationCallback);
-  const [platformAdmin, setPlatformAdmin] = useState(false);
-  const [roles, setRoles] = useState<PlatformRole[]>([]);
+  const client = supabase;
 
-  const syncPasswordRequirement = (current: Session) => {
-    setNeedsPassword(invitationPasswordRequired(localStorage, current.user.id, pendingInvitation.current));
-    pendingInvitation.current = false;
-  };
-
-  const refreshAal = async () => {
-    if (!supabase) return setAal(null);
-    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    setAal(normalizeAal(data?.currentLevel));
-  };
-
-  const refreshRoles = async () => {
-    if (!supabase) return;
-    const { data: { session: current } } = await supabase.auth.getSession();
-    if (!current) return;
-    // Claims pending invitations for the confirmed email; absent before migration 0006.
-    await supabase.rpc("accept_invitations").then(() => undefined, () => undefined);
-    const [{ data: orgRoles }, { data: artistRoles }, admin] = await Promise.all([
-      supabase.from("organization_memberships").select("role").eq("user_id", current.user.id),
-      supabase.from("artist_memberships").select("role").eq("user_id", current.user.id),
-      supabase.rpc("is_platform_admin"),
-    ]);
-    if ((await supabase.auth.getSession()).data.session?.user.id !== current.user.id) return;
-    setPlatformAdmin(admin.data === true);
-    const combined = [...(orgRoles ?? []), ...(artistRoles ?? [])]
-      .map(row => row.role as PlatformRole);
-    setRoles(Array.from(new Set(combined)));
-  };
+  const refresh = () => controller.refresh(async current => {
+    if (!client) return locked("signed-out");
+    // Leave the auth event callback before calling SDK methods that acquire its lock.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!current()) return locked("checking");
+    const { data: { session }, error } = await client.auth.getSession();
+    if (!current() || error) return locked("error");
+    if (!session || !sessionIsCurrent(session.expires_at)) return locked("signed-out");
+    const result = await resolveAccess(client, permissionClient, session, current, id => {
+      const required = invitationPasswordRequired(localStorage, id, pendingInvitation.current);
+      pendingInvitation.current = false;
+      return required;
+    });
+    if (!current()) return locked("checking");
+    const latest = await client.auth.getSession();
+    return !latest.error && latest.data.session?.access_token === session.access_token
+      ? result : locked("error");
+  });
 
   useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
-
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      if (data.session) {
-        syncPasswordRequirement(data.session);
-        await Promise.all([refreshAal(), refreshRoles()]);
-      }
-      setLoading(false);
-    });
-
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (nextSession) {
-        syncPasswordRequirement(nextSession);
-        void refreshAal();
-        void refreshRoles();
+    const subscription = client?.auth.onAuthStateChange((event, next) => {
+      // Refocusing the window after scanning a QR code can repeat SIGNED_IN.
+      if (event === "SIGNED_IN" && next && next.access_token === setupToken.current &&
+          sessionIsCurrent(next.expires_at)) return;
+      if (event === "SIGNED_OUT") pendingInvitation.current = false;
+      if (!next) {
+        signedOut.current = true;
+        setupToken.current = undefined;
+        controller.invalidate();
+        setAccess(locked("signed-out"));
       } else {
-        setAal(null);
-        setRoles([]);
-        setPlatformAdmin(false);
-        setNeedsPassword(false);
+        if (event === "SIGNED_IN") setPasswordChange(null);
+        void refresh();
       }
     });
+    void refresh();
+    const resume = async () => {
+      // Do not clear a signed-out user's form when switching to a password manager.
+      // Cross-tab sign-ins still arrive through onAuthStateChange.
+      if (document.hidden || signedOut.current) return;
+      if (!setupToken.current) return refresh();
+      const previous = setupToken.current;
+      const result = await client?.auth.getSession();
+      if (setupToken.current === previous && (result?.data.session?.access_token !== previous ||
+          !sessionIsCurrent(result.data.session.expires_at))) void refresh();
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) void refresh(); };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      controller.invalidate();
+      subscription?.data.subscription.unsubscribe();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [client, controller]);
 
-    return () => subscription.subscription.unsubscribe();
-  }, []);
-
-  const experience = experienceForRoles(roles, platformAdmin);
-
-  const value = useMemo<AuthContextValue>(() => ({
-    session,
-    user: session?.user ?? null,
-    loading,
-    aal,
-    roles,
-    platformAdmin,
-    needsPassword,
-    passwordSaved: () => {
-      if (session?.user.id) clearInvitationPassword(localStorage, session.user.id);
-      setNeedsPassword(false);
+  const endSession = async (scope: "local" | "global") => {
+    setupToken.current = undefined;
+    controller.invalidate();
+    setAccess(locked("checking"));
+    try {
+      const result = await client?.auth.signOut({ scope });
+      if (result?.error) throw result.error;
+      // SIGNED_OUT clears the snapshot.
+      if (!client) setAccess(locked("signed-out"));
+    } catch {
+      setAccess(locked("error"));
+    }
+  };
+  const { session, roles, platformAdmin, stage } = access;
+  return {
+    ...access, user: session?.user ?? null,
+    experience: experienceForRoles(roles, platformAdmin),
+    needsPassword: stage === "password",
+    passwordSaved: async () => {
+      if (session) clearInvitationPassword(localStorage, session.user.id);
+      await endSession("local");
     },
-    experience,
-    refreshAal,
-    refreshRoles,
-    hasAnyRole: (...allowed) => allowed.some(role => roles.includes(role)),
-    signOut: async () => { if (supabase) await supabase.auth.signOut(); },
-  }), [session, loading, aal, roles, platformAdmin, needsPassword, experience]);
+    refreshRoles: refresh,
+    hasAnyRole: (...allowed: PlatformRole[]) => allowed.some(role => roles.includes(role)),
+    passwordChange, setPasswordChange,
+    signOutHere: () => endSession("local"),
+    signOut: () => endSession("global"),
+  };
+}
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+const AuthContext = createContext<ReturnType<typeof useAccessState> | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  return <AuthContext.Provider value={useAccessState()}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

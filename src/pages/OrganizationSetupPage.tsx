@@ -32,7 +32,7 @@ export function OrganizationSetupPage() {
     e.preventDefault();
     if (!supabase) return;
     const { error } = await supabase.rpc("create_invitation",{target_org:inviteOrg||orgs[0]?.id,invite_email:inviteEmail,invite_role:inviteRole});
-    if (error) setMessage(error.message); else { setInviteEmail(""); setMessage("Invitation recorded. The user can sign in once an administrator creates their account; roles attach on first confirmed sign-in."); }
+    if (error) setMessage(error.message); else { setInviteEmail(""); setMessage("Invitation recorded. An administrator must send the Auth invitation separately for new accounts. Recipients review each offer after password sign-in and MFA."); }
   }
 
   return <div className="stack">

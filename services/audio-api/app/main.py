@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import time
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -20,6 +21,7 @@ from .audio_engine import (
     restore,
     restore_to_reference,
 )
+from . import pilot, dispatch
 from .authz import RestorationRequest, authorize_processing
 from .file_validation import sniff_audio_format
 from .security import AuthenticatedUser, current_user, get_bearer_token, limiter, poc_user
@@ -29,6 +31,7 @@ logger = logging.getLogger("evolve.audio_api")
 settings = get_settings()
 
 app = FastAPI(
+    lifespan=dispatch.lifespan,
     title="Evolve AI Vocal Audio API",
     version="0.4.0",
     docs_url="/docs" if settings.enable_api_docs else None,
@@ -41,7 +44,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     expose_headers=["X-Evolve-Processor", "X-Evolve-Strength", "X-Request-ID"],
 )
@@ -235,12 +238,35 @@ async def poc_restore_reference(
     )
 
 
-@app.post("/v1/restoration/jobs", status_code=501)
+@app.post("/v1/recovery/notify", status_code=202)
+async def wake_dispatch(tasks: BackgroundTasks, user: Annotated[AuthenticatedUser, Depends(current_user)],
+                        token: Annotated[str, Depends(get_bearer_token)]):
+    from . import runtime_db, supabase_client, security
+    import os
+    if not runtime_db.enabled() or os.getenv("RESERVE_DELIVERY")!="resend":
+        raise HTTPException(503,"Dispatcher disabled")
+    security.enforce_user_rate_limit(user)
+    if user.aal!="aal2" or await supabase_client.postgrest_rpc("reserve_action",token,{"reason":"access"})!="reserve":
+        raise HTTPException(403,"Reserve access required")
+    tasks.add_task(dispatch.maintain)
+    return {"status":"scheduled"}
+
+
+@app.post("/v1/restoration/jobs", status_code=202)
 async def create_restoration_job(
     request: RestorationRequest,
     token: Annotated[str, Depends(get_bearer_token)],
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> dict[str, str]:
     await authorize_processing(user, token, request)
-    # No inference engine exists yet. The gate above is the contract Milestone 3 must keep.
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Authorization verified; processing engine not implemented")
+    if not request.scope:
+        raise HTTPException(403, "An assigned pilot package is required")
+    return await pilot.submit(pilot.open_context(user,token,charge=False),request.scope,request.strength,request)
+
+
+if os.getenv("EVOLVE_PHASE") != "reserve":
+    app.include_router(pilot.router)
+
+if settings.app_env in ("development", "staging") and os.getenv("EVOLVE_PHASE") != "reserve":
+    from studio import router as studio_router
+    app.include_router(studio_router)
